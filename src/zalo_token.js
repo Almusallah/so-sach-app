@@ -72,6 +72,7 @@ export async function exchangeOaCode(code, codeVerifier = null) {
   if (codeVerifier) body.set("code_verifier", codeVerifier);
   const res = await fetch(OAUTH, {
     method: "POST",
+    signal: AbortSignal.timeout(15000),
     headers: { secret_key: APP_SECRET() || "", "Content-Type": "application/x-www-form-urlencoded" },
     body,
   });
@@ -99,6 +100,7 @@ async function refresh(refreshToken) {
   });
   const res = await fetch(OAUTH, {
     method: "POST",
+    signal: AbortSignal.timeout(15000),
     headers: { secret_key: APP_SECRET() || "", "Content-Type": "application/x-www-form-urlencoded" },
     body,
   });
@@ -141,6 +143,7 @@ export function tokenStatus() {
   if (!t) return { configured: false };
   return {
     configured: !!t.accessToken,
+    expired: !t.expiresAt || t.expiresAt <= Date.now(),
     hasRefresh: !!t.refreshToken,
     expiresInMin: t.expiresAt ? Math.round((t.expiresAt - Date.now()) / 60000) : null,
     source: t.source,

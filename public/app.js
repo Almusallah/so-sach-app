@@ -49,9 +49,9 @@ const I18N = {
   // La "→" vive nel testo HTML: Be Vietnam Pro copre U+2192.
   cta_try: { vi: "Dùng thử ngay — miễn phí", en: "Try it now — free" },
   cta_join: { vi: "Đăng ký 100 hộ đầu tiên →", en: "Join the first 100 →" },
-  trust1: { vi: "📱 Chạy trong Zalo", en: "📱 Lives inside Zalo" },
-  trust2: { vi: "🔔 Báo trước khi chạm ngưỡng thuế", en: "🔔 Warns before you cross tax thresholds" },
-  trust3: { vi: "📄 Tờ khai 01/CNKD soạn sẵn", en: "📄 Form 01/CNKD pre-filled" },
+  trust1: { vi: " Chạy trong Zalo", en: " Lives inside Zalo" },
+  trust2: { vi: " Báo trước khi chạm ngưỡng thuế", en: " Warns before you cross tax thresholds" },
+  trust3: { vi: " Tờ khai 01/CNKD soạn sẵn", en: " Form 01/CNKD pre-filled" },
   s1: { vi: "hộ kinh doanh phải tự khai từ 2026", en: "household businesses must self-declare from 2026" },
   s2: { vi: "hạn nộp tờ khai quý đầu tiên", en: "first quarterly filing deadline" },
   s3: { vi: "mỗi tháng — rẻ hơn một bữa trưa", en: "per month — cheaper than lunch" },
@@ -64,9 +64,9 @@ const I18N = {
   // Mock chat dell'hero: SOLO comandi reali ("quý"/"sổ") e risposte nel
   // formato di src/zalo.js. In EN si traduce la cornice, i termini fiscali
   // (tờ khai, hạn nộp, 1 tỷ, quý, sổ) restano vietnamiti — come fa il bot.
-  hc_entry: { vi: "✅ Đã ghi vào Sổ Sạch:<br/>📉 CHI 385.000đ<br/>Đại lý gạo Minh Tâm — Mua gạo, nguyên liệu<br/>Ngày: 04/08/2026<br/>Trả lời \"sửa\" nếu cần chỉnh · \"quý\" xem quý này.", en: "✅ Recorded in Sổ Sạch:<br/>📉 OUT 385.000đ<br/>Đại lý gạo Minh Tâm — Mua gạo, nguyên liệu<br/>Date: 04/08/2026<br/>Reply \"undo\" to fix · \"quý\" for this quarter." },
-  hc_quarter: { vi: "📊 Quý 3/2026 — tính đến 04/08/2026<br/>Thu: 18.450.000đ · Chi: 7.120.000đ<br/>Lãi gộp: 11.330.000đ<br/><br/>✅ Doanh thu dự kiến cả năm 166.860.000đ — dưới ngưỡng 1 tỷ. Quý này chưa phải nộp thuế, nhưng VẪN phải nộp tờ khai.<br/>🗓️ Hạn nộp tờ khai: 31/10/2026", en: "📊 Quý 3/2026 (quarter) — as of 04/08/2026<br/>In (thu): 18.450.000đ · Out (chi): 7.120.000đ<br/>Gross: 11.330.000đ<br/><br/>✅ Projected full-year revenue 166.860.000đ — below the 1 tỷ threshold. No tax due this quarter, but the tờ khai STILL has to be filed.<br/>🗓️ Hạn nộp tờ khai (filing deadline): 31/10/2026" },
-  hc_year: { vi: "📒 Sổ năm 2026<br/>Thu: 98.750.000đ · Chi: 41.980.000đ<br/>Lãi gộp: 56.770.000đ<br/><br/>Dự kiến cả năm: 166.860.000đ<br/>✅ Còn 833.140.000đ nữa mới tới ngưỡng 1 tỷ.", en: "📒 Book 2026<br/>In (thu): 98.750.000đ · Out (chi): 41.980.000đ<br/>Gross: 56.770.000đ<br/><br/>Projected full year: 166.860.000đ<br/>✅ 833.140.000đ to go before the 1 tỷ threshold." },
+  hc_entry: { vi: " Đã ghi vào Sổ Sạch:<br/> CHI 385.000đ<br/>Đại lý gạo Minh Tâm — Mua gạo, nguyên liệu<br/>Ngày: 04/08/2026<br/>Trả lời \"sửa\" nếu cần chỉnh · \"quý\" xem quý này.", en: " Recorded in Sổ Sạch:<br/> OUT 385.000đ<br/>Đại lý gạo Minh Tâm — Mua gạo, nguyên liệu<br/>Date: 04/08/2026<br/>Reply \"undo\" to fix · \"quý\" for this quarter." },
+  hc_quarter: { vi: " Quý 3/2026 — tính đến 04/08/2026<br/>Thu: 18.450.000đ · Chi: 7.120.000đ<br/>Lãi gộp: 11.330.000đ<br/><br/> Doanh thu dự kiến cả năm 166.860.000đ — dưới ngưỡng 1 tỷ. Quý này chưa phải nộp thuế, nhưng VẪN phải nộp tờ khai.<br/> Hạn nộp tờ khai: 31/10/2026", en: " Quý 3/2026 (quarter) — as of 04/08/2026<br/>In (thu): 18.450.000đ · Out (chi): 7.120.000đ<br/>Gross: 11.330.000đ<br/><br/> Projected full-year revenue 166.860.000đ — below the 1 tỷ threshold. No tax due this quarter, but the tờ khai STILL has to be filed.<br/> Hạn nộp tờ khai (filing deadline): 31/10/2026" },
+  hc_year: { vi: " Sổ năm 2026<br/>Thu: 98.750.000đ · Chi: 41.980.000đ<br/>Lãi gộp: 56.770.000đ<br/><br/>Dự kiến cả năm: 166.860.000đ<br/> Còn 833.140.000đ nữa mới tới ngưỡng 1 tỷ.", en: " Book 2026<br/>In (thu): 98.750.000đ · Out (chi): 41.980.000đ<br/>Gross: 56.770.000đ<br/><br/>Projected full year: 166.860.000đ<br/> 833.140.000đ to go before the 1 tỷ threshold." },
   w_kicker: { vi: "Doanh thu vào sổ", en: "Getting revenue in" },
   w_h2: { vi: "Không ai chụp 200 ly cà phê", en: "Nobody photographs 200 coffees" },
   w_p: { vi: "Hoá đơn mua hàng thì chụp là xong. Còn tiền bán mỗi ngày? Chọn cách nào tiện nhất cho bạn — cả ba đều vào chung một sổ.", en: "Purchase invoices are easy — just snap them. But daily sales? Pick whichever way suits you; all three land in the same book." },
@@ -79,7 +79,7 @@ const I18N = {
   w3_p: { vi: "Khách quét QR trả tiền vào tài khoản của bạn — Sổ Sạch ghi luôn, khỏi gõ. Số liệu ngân hàng xác nhận, ngân hàng tin được khi bạn cần vay vốn.", en: "Customers pay your account by QR — booked automatically, nothing to type. Bank-verified figures, which is what a lender trusts when you need credit." },
   w_now: { vi: "Dùng được ngay", en: "Available now" },
   w_soon: { vi: "Đang phát triển", en: "In development" },
-  w_note: { vi: "💵 Bán bằng tiền mặt thì chưa có cách nào tự động — bạn gõ tổng tiền mặt cuối ngày. Sổ Sạch ghi rõ khoản nào ngân hàng xác nhận, khoản nào bạn tự khai, không trộn lẫn.", en: "💵 Cash sales can't be captured automatically by anyone — you type the day's cash total. Sổ Sạch records which figures are bank-verified and which are self-declared, and never mixes the two." },
+  w_note: { vi: " Bán bằng tiền mặt thì chưa có cách nào tự động — bạn gõ tổng tiền mặt cuối ngày. Sổ Sạch ghi rõ khoản nào ngân hàng xác nhận, khoản nào bạn tự khai, không trộn lẫn.", en: " Cash sales can't be captured automatically by anyone — you type the day's cash total. Sổ Sạch records which figures are bank-verified and which are self-declared, and never mixes the two." },
   how1_t: { vi: "Chụp & gửi", en: "Snap & send" },
   how1_p: { vi: "Chụp hoá đơn, biên lai, hay tin nhắn chuyển khoản — gửi vào Zalo Sổ Sạch như gửi cho bạn bè.", en: "Photograph receipts, bills or bank-transfer screenshots — send them to the Sổ Sạch Zalo like you'd message a friend." },
   how2_t: { vi: "AI ghi sổ", en: "AI writes the ledger" },
@@ -91,29 +91,29 @@ const I18N = {
   pf_kicker: { vi: "Sổ thật, số thật", en: "Real books, real numbers" },
   pf_h2: { vi: "Đây là sổ của một quán bún bò", en: "This is a noodle shop's ledger" },
   pf_p: { vi: "Không ảnh dựng, không số vẽ — màn hình thật của bản dùng thử, tính bằng chính công cụ thuế của sản phẩm.", en: "No mock-ups, no invented figures — a real screen from the live demo, computed by the product's actual tax engines." },
-  pf_chip1: { vi: "💎 Điểm Sổ Sạch 98/A", en: "💎 Sổ Sạch Score 98/A" },
+  pf_chip1: { vi: " Điểm Sổ Sạch 98/A", en: " Sổ Sạch Score 98/A" },
   pf_chip2: { vi: "Còn cách ngưỡng 1 tỷ ✓", en: "Still under the 1B threshold ✓" },
-  pf_chip3: { vi: "⏰ Hạn nộp tờ khai: 31/10/2026", en: "⏰ Filing deadline: 31/10/2026" },
+  pf_chip3: { vi: " Hạn nộp tờ khai: 31/10/2026", en: " Filing deadline: 31/10/2026" },
   pf_legal: { vi: "Mọi tờ khai Sổ Sạch tạo ra đều là <b>BẢN NHÁP</b> — số liệu thuế là ước tính, hãy kiểm tra với đại lý thuế của bạn trước khi nộp.", en: "Every declaration Sổ Sạch produces is a <b>DRAFT</b> — tax figures are estimates; check with your tax agent before filing." },
   pf_count: { vi: "<b>{n}</b> hộ kinh doanh đã đăng ký danh sách chờ", en: "<b>{n}</b> household businesses already on the waitlist" },
   app_kicker: { vi: "Sổ của tôi · bản dùng thử", en: "My ledger · live demo" },
   app_h2: { vi: "Thử ngay trên web", en: "Try it on the web" },
   app_p: { vi: "Đây chính là sản phẩm — phiên bản web. Trên Zalo, mọi thứ diễn ra trong khung chat.", en: "This is the actual product — web edition. On Zalo, everything happens in the chat." },
-  add_title: { vi: "➕ Thêm hoá đơn", en: "➕ Add a receipt" },
+  add_title: { vi: " Thêm hoá đơn", en: " Add a receipt" },
   drop_label: { vi: "Chụp hoặc chọn ảnh hoá đơn", en: "Snap or choose a receipt photo" },
   drop_hint: { vi: "AI sẽ đọc và điền sẵn — bạn chỉ xác nhận", en: "AI reads and pre-fills — you just confirm" },
   or: { vi: "hoặc nhập tay", en: "or enter manually" },
-  seg_thu: { vi: "📈 Thu", en: "📈 Income" },
-  seg_chi: { vi: "📉 Chi", en: "📉 Expense" },
+  seg_thu: { vi: " Thu", en: " Income" },
+  seg_chi: { vi: " Chi", en: " Expense" },
   ph_amount: { vi: "Số tiền (đ)", en: "Amount (VND)" },
   ph_who: { vi: "Khách / nhà cung cấp", en: "Customer / supplier" },
   ph_desc: { vi: "Mô tả", en: "Description" },
   ph_name: { vi: "Tên hộ kinh doanh (cho tờ khai)", en: "Business name (for the declaration)" },
   cat_label: { vi: "Ngành nghề (quyết định thuế suất)", en: "Business category (sets tax rates)" },
   add_btn: { vi: "Ghi vào sổ", en: "Record entry" },
-  dash_title: { vi: "📊 Tổng quan", en: "📊 Overview" },
-  decl_btn: { vi: "📄 Xem tờ khai quý (bản nháp)", en: "📄 View quarterly declaration (draft)" },
-  ledger_title: { vi: "📒 Sổ thu chi", en: "📒 Ledger" },
+  dash_title: { vi: " Tổng quan", en: " Overview" },
+  decl_btn: { vi: " Xem tờ khai quý (bản nháp)", en: " View quarterly declaration (draft)" },
+  ledger_title: { vi: " Sổ thu chi", en: " Ledger" },
   zb_kicker: { vi: "Trên Zalo", en: "On Zalo" },
   zb_h2: { vi: "Sổ Sạch sống trong Zalo của bạn", en: "Sổ Sạch lives inside your Zalo" },
   zb_p: { vi: "Không app mới, không mật khẩu mới. Kết bạn với OA Sổ Sạch, gửi ảnh hoá đơn là xong. Bản OA đang mở cho 100 hộ đầu tiên tại TP.HCM.", en: "No new app, no new password. Follow the Sổ Sạch OA, send receipt photos, done. The OA is opening to the first 100 households in HCMC." },
@@ -131,23 +131,23 @@ const I18N = {
   bar_taxfree: { vi: "Ngưỡng chịu thuế (1 tỷ)", en: "Taxable threshold (1B)" },
   bar_einv: { vi: "Ngưỡng e-invoice máy tính tiền (1 tỷ)", en: "Cash-register e-invoice threshold (1B)" },
   proj: { vi: "dự kiến cả năm", en: "projected/yr" },
-  tax_exempt: { vi: "✅ Doanh thu dự kiến dưới ngưỡng — quý này KHÔNG phải nộp thuế, nhưng vẫn nộp tờ khai.", en: "✅ Projected revenue below threshold — NO tax due this quarter, but you still file the declaration." },
+  tax_exempt: { vi: " Doanh thu dự kiến dưới ngưỡng — quý này KHÔNG phải nộp thuế, nhưng vẫn nộp tờ khai.", en: " Projected revenue below threshold — NO tax due this quarter, but you still file the declaration." },
   tax_due: { vi: "Thuế ước tính quý này", en: "Estimated tax this quarter" },
   deadline: { vi: "Hạn nộp", en: "Deadline" },
   confirm_title: { vi: "Xác nhận hoá đơn", en: "Confirm receipt" },
-  conf_demo: { vi: "⚠️ Bản demo: AI chưa kết nối, số liệu ví dụ — hãy sửa cho đúng rồi lưu.", en: "⚠️ Demo mode: AI not connected, sample values — edit then save." },
+  conf_demo: { vi: " Bản demo: AI chưa kết nối, số liệu ví dụ — hãy sửa cho đúng rồi lưu.", en: " Demo mode: AI not connected, sample values — edit then save." },
   conf_ai: { vi: "AI đã đọc ảnh (độ tin cậy {c}%) — kiểm tra rồi lưu.", en: "AI read the image ({c}% confidence) — check and save." },
   save: { vi: "Lưu vào sổ", en: "Save to ledger" },
   cancel: { vi: "Huỷ", en: "Cancel" },
-  saved: { vi: "✅ Đã ghi vào sổ", en: "✅ Recorded" },
+  saved: { vi: " Đã ghi vào sổ", en: " Recorded" },
   deleted: { vi: "Đã xoá", en: "Deleted" },
-  reading: { vi: "⏳ AI đang đọc ảnh…", en: "⏳ AI is reading…" },
+  reading: { vi: " AI đang đọc ảnh…", en: " AI is reading…" },
   th_date: { vi: "Ngày", en: "Date" }, th_what: { vi: "Nội dung", en: "Item" }, th_amt: { vi: "Số tiền", en: "Amount" },
-  empty_ledger: { vi: "Chưa có gì trong sổ — chụp hoá đơn đầu tiên đi! 📷", en: "Ledger is empty — snap your first receipt! 📷" },
-  sample_btn: { vi: "📚 Xem thử với sổ mẫu 4 tháng", en: "📚 Load a 4-month sample book" },
+  empty_ledger: { vi: "Chưa có gì trong sổ — chụp hoá đơn đầu tiên đi! ", en: "Ledger is empty — snap your first receipt! " },
+  sample_btn: { vi: " Xem thử với sổ mẫu 4 tháng", en: " Load a 4-month sample book" },
   sample_hint: { vi: "Chưa muốn nhập số thật? Nạp sổ mẫu của một quán bún bò để xem điểm, biểu đồ và tờ khai hoạt động.", en: "Not ready for real numbers? Load a noodle-shop sample book to see the score, chart and declaration in action." },
   sample_clear: { vi: "Xoá sổ mẫu", en: "Clear sample" },
-  sample_loaded: { vi: "✅ Đã nạp sổ mẫu — xem điểm và biểu đồ!", en: "✅ Sample loaded — check the score and chart!" },
+  sample_loaded: { vi: " Đã nạp sổ mẫu — xem điểm và biểu đồ!", en: " Sample loaded — check the score and chart!" },
   sample_cleared: { vi: "Đã xoá sổ mẫu", en: "Sample cleared" },
   sample_tag: { vi: "sổ mẫu", en: "sample" },
   del_arm: { vi: "Chạm lần nữa để xoá", en: "Tap again to delete" },
@@ -163,7 +163,7 @@ const I18N = {
   ag_ready: { vi: "đủ chuẩn hồ sơ vay", en: "loan-ready" },
   ag_income: { vi: "hoa hồng đại lý / tháng", en: "agent commission / mo" },
   ag_at100: { vi: "{v} với 100 hộ", en: "{v} at 100 households" },
-  ag_credit_t: { vi: "🏦 Hồ sơ tín dụng danh mục", en: "🏦 Portfolio credit file" },
+  ag_credit_t: { vi: " Hồ sơ tín dụng danh mục", en: " Portfolio credit file" },
   ag_credit_p: { vi: "Đây là thứ một ngân hàng hay quỹ tín dụng thực sự mua: dòng tiền có kiểm chứng của cả một danh mục hộ kinh doanh — nhóm khách xưa nay không có hồ sơ tín dụng nào.", en: "This is what a bank or credit fund actually buys: verified cash flow across a whole portfolio of micro-businesses — a segment that has never had a credit file." },
   ag_th_name: { vi: "Hộ kinh doanh", en: "Household" },
   ag_th_score: { vi: "Điểm", en: "Score" },
@@ -182,25 +182,25 @@ const I18N = {
   wl_role_ho: { vi: "Hộ kinh doanh", en: "A household business" },
   wl_role_agent: { vi: "Đại lý thuế", en: "A tax agent" },
   wl_send: { vi: "Đăng ký", en: "Sign up" },
-  wl_ok: { vi: "✅ Xong! Bạn là người thứ {n} trong danh sách.", en: "✅ Done! You're number {n} on the list." },
+  wl_ok: { vi: " Xong! Bạn là người thứ {n} trong danh sách.", en: " Done! You're number {n} on the list." },
   wl_again: { vi: "Số này đã có trong danh sách — bạn là người thứ {n}.", en: "Already on the list — you're number {n}." },
-  wl_count: { vi: "🔥 {n} đã đăng ký", en: "🔥 {n} already signed up" },
+  wl_count: { vi: " {n} đã đăng ký", en: " {n} already signed up" },
   // Điểm Sổ Sạch
   score_title: { vi: "Điểm Sổ Sạch", en: "Sổ Sạch Score" },
   score_sub: { vi: "Sổ càng sạch — càng dễ vay vốn", en: "Cleaner books — easier credit" },
-  grade_A: { vi: "Hồ sơ đẹp, sẵn sàng vay vốn 🏦", en: "Loan-ready books 🏦" },
+  grade_A: { vi: "Hồ sơ đẹp, sẵn sàng vay vốn ", en: "Loan-ready books " },
   grade_B: { vi: "Sổ tốt — gần đạt chuẩn", en: "Good books — nearly there" },
   grade_C: { vi: "Khá — cần đều tay hơn", en: "Fair — needs regularity" },
   grade_D: { vi: "Mới bắt đầu — cứ ghi tiếp!", en: "Just starting — keep going!" },
   score_note: { vi: "Ngân hàng và quỹ tín dụng nhìn vào nề nếp sổ sách khi xét vay. Điểm này đo mức độ \"sẵn sàng hồ sơ\" của sổ — không phải điểm tín dụng chính thức.", en: "Banks and credit funds look at bookkeeping discipline when assessing loans. This measures how loan-ready your books are — not an official credit score." },
-  chart_title: { vi: "📈 Dòng tiền 12 tháng", en: "📈 12-month cash flow" },
+  chart_title: { vi: " Dòng tiền 12 tháng", en: " 12-month cash flow" },
   leg_thu: { vi: "Thu", en: "In" },
   leg_chi: { vi: "Chi", en: "Out" },
   decl_title: { vi: "Tờ khai thuế quý — BẢN NHÁP", en: "Quarterly tax declaration — DRAFT" },
   d_made: { vi: "Ngày lập", en: "Prepared on" },
   d_due: { vi: "Hạn nộp tờ khai", en: "Filing deadline" },
   d_declared: { vi: "Trong đó tự khai (chưa có chứng từ)", en: "Of which self-declared (no document)" },
-  op_btn: { vi: "📗 Tôi đã ghi sổ theo cách khác", en: "📗 I already keep books elsewhere" },
+  op_btn: { vi: " Tôi đã ghi sổ theo cách khác", en: " I already keep books elsewhere" },
   op_title: { vi: "Số dư đầu kỳ — mang sổ cũ sang", en: "Opening balances — bring your old book across" },
   op_why: {
     vi: "Sổ Sạch tính ngưỡng 1 tỷ theo doanh thu <b>cả năm</b>. Nếu bạn bắt đầu giữa năm với sổ trống, phần mềm sẽ tưởng những tháng trước bạn không bán gì — và báo miễn thuế trong khi thực tế bạn đã vượt ngưỡng. Điền doanh thu từng quý theo sổ cũ (quyển tay, Excel, phần mềm khác) là đủ.",
@@ -223,10 +223,10 @@ const I18N = {
   d_vat: { vi: "Thuế GTGT ({r}%)", en: "VAT ({r}%)" },
   d_pit: { vi: "Thuế TNCN ({r}%)", en: "PIT ({r}%)" },
   d_tot: { vi: "TỔNG THUẾ PHẢI NỘP", en: "TOTAL TAX DUE" },
-  d_print: { vi: "🖨️ In / Lưu PDF", en: "🖨️ Print / Save PDF" },
+  d_print: { vi: " In / Lưu PDF", en: " Print / Save PDF" },
   d_close: { vi: "Đóng", en: "Close" },
   // Google Sheets (modal Tài khoản)
-  sh_title: { vi: "📊 Google Sheets", en: "📊 Google Sheets" },
+  sh_title: { vi: " Google Sheets", en: " Google Sheets" },
   sh_sub: { vi: "Sổ của bạn tự chép sang một Google Sheet do <b>chính bạn</b> sở hữu — xem, chia sẻ, làm báo cáo tuỳ ý. Muốn thu hồi quyền? Xoá deployment trong Apps Script là xong.", en: "Your ledger auto-copies to a Google Sheet <b>you</b> own — view, share, build reports at will. To revoke access, just delete the Apps Script deployment." },
   sh_url: { vi: "Đường dẫn Apps Script (kết thúc bằng /exec)", en: "Apps Script URL (ends in /exec)" },
   sh_secret: { vi: "Mã bí mật (SECRET trong Apps Script)", en: "Secret (SECRET in the Apps Script)" },
@@ -234,13 +234,13 @@ const I18N = {
   sh_connect: { vi: "Kết nối", en: "Connect" },
   sh_disconnect: { vi: "Ngắt kết nối", en: "Disconnect" },
   sh_push: { vi: "Đẩy ngay", en: "Push now" },
-  sh_last_ok: { vi: "✅ Đồng bộ gần nhất: {t}", en: "✅ Last sync: {t}" },
-  sh_last_fail: { vi: "⚠️ Lần đẩy gần nhất thất bại ({t}) — bấm Đẩy ngay để thử lại.", en: "⚠️ Last push failed ({t}) — hit Push now to retry." },
+  sh_last_ok: { vi: " Đồng bộ gần nhất: {t}", en: " Last sync: {t}" },
+  sh_last_fail: { vi: " Lần đẩy gần nhất thất bại ({t}) — bấm Đẩy ngay để thử lại.", en: " Last push failed ({t}) — hit Push now to retry." },
   sh_never: { vi: "Chưa đồng bộ lần nào — bấm Đẩy ngay.", en: "Never synced yet — hit Push now." },
   sh_auto_note: { vi: "Sau khi kết nối, sổ tự đẩy sang Sheet khoảng 30 giây sau mỗi thay đổi.", en: "Once connected, the ledger pushes to your Sheet ~30 seconds after every change." },
-  sh_saved: { vi: "✅ Đã kết nối — dữ liệu thử đã sang Sheet của bạn.", en: "✅ Connected — test data landed in your Sheet." },
-  sh_test_fail: { vi: "⚠️ Đã lưu cấu hình nhưng đẩy thử thất bại: {e}", en: "⚠️ Config saved but the test push failed: {e}" },
-  sh_pushed: { vi: "✅ Đã đẩy sổ sang Google Sheet.", en: "✅ Ledger pushed to your Google Sheet." },
+  sh_saved: { vi: " Đã kết nối — dữ liệu thử đã sang Sheet của bạn.", en: " Connected — test data landed in your Sheet." },
+  sh_test_fail: { vi: " Đã lưu cấu hình nhưng đẩy thử thất bại: {e}", en: " Config saved but the test push failed: {e}" },
+  sh_pushed: { vi: " Đã đẩy sổ sang Google Sheet.", en: " Ledger pushed to your Google Sheet." },
   sh_removed: { vi: "Đã ngắt kết nối Google Sheets.", en: "Google Sheets disconnected." },
   sh_help_t: { vi: "Hướng dẫn cài đặt (một lần, ~2 phút)", en: "Setup guide (one time, ~2 minutes)" },
   sh_step1: { vi: "Tạo một Google Sheet trống.", en: "Create an empty Google Sheet." },
@@ -248,13 +248,13 @@ const I18N = {
   sh_step3: { vi: "Đổi <b>SECRET</b> trong mã thành một chuỗi dài bất kỳ.", en: "Set <b>SECRET</b> in the code to any long random string." },
   sh_step4: { vi: "Bấm <b>Deploy → New deployment → Web app</b> · Execute as: <b>Me</b> · Who has access: <b>Anyone</b>, rồi sao chép đường dẫn <b>/exec</b>.", en: "Hit <b>Deploy → New deployment → Web app</b> · Execute as: <b>Me</b> · Who has access: <b>Anyone</b>, then copy the <b>/exec</b> URL." },
   sh_step5: { vi: "Dán đường dẫn + SECRET vào hai ô phía trên và bấm <b>Kết nối</b>.", en: "Paste the URL + SECRET into the two fields above and hit <b>Connect</b>." },
-  sh_copy: { vi: "📋 Sao chép mã", en: "📋 Copy the code" },
-  sh_copied: { vi: "✅ Đã sao chép — dán vào Apps Script.", en: "✅ Copied — paste it into Apps Script." },
+  sh_copy: { vi: " Sao chép mã", en: " Copy the code" },
+  sh_copied: { vi: " Đã sao chép — dán vào Apps Script.", en: " Copied — paste it into Apps Script." },
   // Striscia d'errore persistente (rete giù / salvataggi falliti / Sheets).
-  err_net: { vi: "⚠️ Mất mạng — kiểm tra kết nối rồi thử lại.", en: "⚠️ No connection — check your network and retry." },
-  err_amount: { vi: "⚠️ Chưa nhập số tiền — nhập số tiền rồi bấm \"Ghi vào sổ\".", en: "⚠️ Amount missing — enter an amount, then hit \"Record entry\"." },
-  err_save: { vi: "⚠️ Chưa ghi được vào sổ: {e}", en: "⚠️ Could not save the entry: {e}" },
-  err_generic: { vi: "⚠️ Có lỗi: {e}", en: "⚠️ Something went wrong: {e}" },
+  err_net: { vi: " Mất mạng — kiểm tra kết nối rồi thử lại.", en: " No connection — check your network and retry." },
+  err_amount: { vi: " Chưa nhập số tiền — nhập số tiền rồi bấm \"Ghi vào sổ\".", en: " Amount missing — enter an amount, then hit \"Record entry\"." },
+  err_save: { vi: " Chưa ghi được vào sổ: {e}", en: " Could not save the entry: {e}" },
+  err_generic: { vi: " Có lỗi: {e}", en: " Something went wrong: {e}" },
 };
 const T = (k, vars) => {
   let s = (I18N[k] || {})[LANG] || (I18N[k] || {}).vi || k;
@@ -268,6 +268,7 @@ function applyI18n() {
   document.querySelectorAll("[data-i18n]").forEach((el) => { const k = el.dataset.i18n; if (I18N[k]) el.innerHTML = T(k); });
   document.querySelectorAll("[data-i18n-ph]").forEach((el) => { const k = el.dataset.i18nPh; if (I18N[k]) el.placeholder = T(k); });
   $("#langBtn").textContent = LANG === "vi" ? "EN" : "VI";
+  $("#drop").setAttribute("aria-label", T("drop_label"));
 }
 
 let toastTimer;
@@ -296,7 +297,7 @@ function renderScore(sc) {
   // il consiglio: la componente più debole
   const weakest = [...sc.parts].sort((a, b) => a.points / a.max - b.points / b.max)[0];
   $("#scoreBox").innerHTML = `
-    <div class="score-head"><b>💎 ${T("score_title")}</b><span>${T("score_sub")}</span></div>
+    <div class="score-head"><b> ${T("score_title")}</b><span>${T("score_sub")}</span></div>
     <div class="score-wrap">
       <svg class="ring g${sc.grade}" viewBox="0 0 84 84" role="img" aria-label="${sc.score}/100">
         <circle class="ring-bg" cx="42" cy="42" r="34"/>
@@ -314,7 +315,7 @@ function renderScore(sc) {
           </div>`).join("")}
       </div>
     </div>
-    ${sc.score < 100 ? `<div class="score-tip">💡 ${LANG === "vi" ? weakest.tip_vi : weakest.tip_en}</div>` : ""}
+    ${sc.score < 100 ? `<div class="score-tip"> ${LANG === "vi" ? weakest.tip_vi : weakest.tip_en}</div>` : ""}
     <div class="score-note">${T("score_note")}</div>`;
 }
 
@@ -353,7 +354,7 @@ async function renderAgency() {
   const seg = (g, n) => n ? `<i class="g${g}" style="flex:${n}" title="${g}: ${n}"><b>${n}</b></i>` : "";
   box.innerHTML = `
     <div class="ag-head">
-      <div><b>🧑‍💼 ${d.agency.name}</b><span>${d.agency.district} · ${LANG === "vi" ? "Mã mời" : "Invite code"} <b>${d.agency.code}</b> · ${d.quarter}</span></div>
+      <div><b> ${d.agency.name}</b><span>${d.agency.district} · ${LANG === "vi" ? "Mã mời" : "Invite code"} <b>${d.agency.code}</b> · ${d.quarter}</span></div>
     </div>
 
     <div class="ag-stats">
@@ -432,7 +433,7 @@ function waitlistModal() {
 
 // ---- Sổ mẫu -----------------------------------------------------------------------
 async function seedSample() {
-  toast("⏳ …");
+  toast(" …");
   const r = await api("/api/demo-seed" + Q, { method: "POST" });
   if (r.ok) { toast(T("sample_loaded")); refresh(); } else showError(T("err_generic", { e: r.error || "?" }));
 }
@@ -476,7 +477,7 @@ async function refresh() {
   const loggedOut = !localStorage.getItem("ss_token");
   if (!d.entries.length) {
     $("#ledger").innerHTML = `<div class="empty">
-      <div class="empty-ico">📒</div>
+      <div class="empty-ico"><img src="/icons/book-open.svg" width="32" height="32" alt="" /></div>
       <p>${T("empty_ledger")}</p>
       ${loggedOut ? `<button class="btn solid" id="seedBtn">${T("sample_btn")}</button>
       <small>${T("sample_hint")}</small>` : ""}
@@ -484,15 +485,15 @@ async function refresh() {
     $("#seedBtn")?.addEventListener("click", seedSample);
   } else {
     $("#ledger").innerHTML = `
-      ${hasSample ? `<div class="sample-strip">📚 ${T("sample_hint").split("?")[0]}? <button class="chip-btn" id="clearSampleBtn">🧹 ${T("sample_clear")}</button></div>` : ""}
+      ${hasSample ? `<div class="sample-strip"> ${T("sample_hint").split("?")[0]}? <button class="chip-btn" id="clearSampleBtn"> ${T("sample_clear")}</button></div>` : ""}
       <table>
       <tr><th>${T("th_date")}</th><th>${T("th_what")}</th><th style="text-align:right">${T("th_amt")}</th><th></th></tr>
       ${d.entries.slice(0, 40).map((e) => `
         <tr class="${e.type}">
-          <td>${e.date}<div class="src">${e.source === "zalo" ? "💬 Zalo" : "🌐 web"}${e.engine === "demo" ? " · demo" : ""}${e.sample ? ` · ${T("sample_tag")}` : ""}</div></td>
+          <td>${e.date}<div class="src">${e.source === "zalo" ? " Zalo" : " web"}${e.engine === "demo" ? " · demo" : ""}${e.sample ? ` · ${T("sample_tag")}` : ""}</div></td>
           <td>${e.counterparty || ""}<div class="src">${e.description || ""}</div></td>
           <td class="amt">${e.type === "thu" ? "+" : "−"}${vnd(e.amount)}</td>
-          <td><button class="del" data-del="${e.id}" title="${T("del_arm")}">🗑</button></td>
+          <td><button class="del" data-del="${e.id}" title="${T("del_arm")}" aria-label="${LANG === "vi" ? "Xoá bút toán" : "Delete entry"}"><img src="/icons/trash-2.svg" width="16" height="16" alt="" /></button></td>
         </tr>`).join("")}
     </table>
     ${d.entries.length > 40 ? `<div class="src" style="padding:10px;text-align:center">${T("more_entries", { n: d.entries.length - 40 })}</div>` : ""}`;
@@ -502,8 +503,8 @@ async function refresh() {
     $("#ledger").querySelectorAll("[data-del]").forEach((b) =>
       b.addEventListener("click", async () => {
         if (!b.dataset.armed) {
-          b.dataset.armed = "1"; b.textContent = "❓"; b.classList.add("arm");
-          setTimeout(() => { b.dataset.armed = ""; b.textContent = "🗑"; b.classList.remove("arm"); }, 2600);
+          b.dataset.armed = "1"; b.textContent = LANG === "vi" ? "Xoá?" : "Delete?"; b.classList.add("arm");
+          setTimeout(() => { b.dataset.armed = ""; b.innerHTML = '<img src="/icons/trash-2.svg" width="16" height="16" alt="" />'; b.classList.remove("arm"); }, 2600);
           return;
         }
         await api(`/api/ledger/${b.dataset.del}${Q}`, { method: "DELETE" });
@@ -513,7 +514,7 @@ async function refresh() {
   }
 }
 
-// La sfumatura-indizio sulla colonna 🗑 sticky compare solo quando la tabella
+// La sfumatura-indizio sulla colonna  sticky compare solo quando la tabella
 // trabocca DAVVERO: l'affordance "c'è altro sotto" non deve mentire su desktop.
 function markLedgerScrollable() {
   const led = $("#ledger");
@@ -543,7 +544,7 @@ function confirmEntry(x) {
     <div class="modal-body">
       <div class="conf-note">${note}</div>
       <div class="field"><label>${T("seg_thu")} / ${T("seg_chi")}</label>
-        <select id="cType"><option value="thu" ${x.type === "thu" ? "selected" : ""}>📈 Thu</option><option value="chi" ${x.type === "chi" ? "selected" : ""}>📉 Chi</option></select></div>
+        <select id="cType"><option value="thu" ${x.type === "thu" ? "selected" : ""}> Thu</option><option value="chi" ${x.type === "chi" ? "selected" : ""}> Chi</option></select></div>
       <div class="field"><label>${T("ph_amount")}</label><input id="cAmount" inputmode="numeric" value="${x.amount || ""}" /></div>
       <div class="field"><label>${T("ph_who")}</label><input id="cWho" value="${(x.counterparty || "").replace(/"/g, "&quot;")}" /></div>
       <div class="field"><label>${T("ph_desc")}</label><input id="cDesc" value="${(x.description || "").replace(/"/g, "&quot;")}" /></div>
@@ -599,9 +600,9 @@ async function openDeclaration() {
         ${d.declaredRevenue ? `<tr><td>${T("d_declared")}</td><td>${vnd(d.declaredRevenue)}</td></tr>` : ""}
       </table>
       ${d.exempt ? `<div class="conf-note">${T("d_exempt_note")}</div>` : ""}
-      ${d.agent ? `<div class="conf-note">🧑‍💼 ${LANG === "vi" ? "Đại lý thuế của bạn" : "Your tax agent"}: <b>${d.agent.name}</b> (${d.agent.phone})</div>` : ""}
+      ${d.agent ? `<div class="conf-note"> ${LANG === "vi" ? "Đại lý thuế của bạn" : "Your tax agent"}: <b>${d.agent.name}</b> (${d.agent.phone})</div>` : ""}
       <div class="disc">${d.disclaimer}</div>
-      <div class="share-foot">📒 ${LANG === "vi" ? "Tạo bởi" : "Made with"} <b>Sổ Sạch</b> — sosach.com.vn</div>
+      <div class="share-foot"> ${LANG === "vi" ? "Tạo bởi" : "Made with"} <b>Sổ Sạch</b> — sosach.com.vn</div>
       <div style="display:flex;gap:9px;margin-top:14px">
         <button class="btn solid block" onclick="window.print()">${T("d_print")}</button>
         <button class="btn ghost block" id="dClose">${T("d_close")}</button>
@@ -739,3 +740,8 @@ async function init2() {
 window.SS = { api, refresh, toast, showModal, closeModal, vnd, T, showError, hideError };
 
 init();
+
+// Make the receipt picker accessible without a pointing device.
+$("#drop").addEventListener("keydown", (event) => {
+  if (event.key === "Enter" || event.key === " ") { event.preventDefault(); $("#file").click(); }
+});

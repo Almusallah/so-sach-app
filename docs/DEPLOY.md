@@ -32,9 +32,9 @@ Verifica firma implementata: `sha256(appId + rawBody + timestamp + OASecretKey)`
 `X-ZEvent-Signature` — se le env non sono impostate il webhook resta in modalità demo (accetta senza firmare).
 
 ## 3. Persistenza (prima dei clienti veri)
-`data/ledger.json` è effimero su Render free. Per il pilota da 100 hộ:
-- Render Postgres (basic) + migrazione `books` → tabelle `profiles`, `entries` (1-2 ore di lavoro), oppure
-- Supabase free tier.
+`src/store.js` implementa già Postgres nella tabella `docs` (libri, account, lead, impostazioni). `DATABASE_URL` seleziona questo store e un errore di connessione interrompe l’avvio: nessun fallback silenzioso a JSON. La configurazione storica di Render è descritta in `render.yaml`; verificare la risorsa effettiva prima del deploy.
+
+Senza `DATABASE_URL` si usa JSON in `DATA_DIR` (default `data/`), per il demo locale. Su Render questi file sono effimeri. Il test end-to-end usa una directory temporanea e non modifica i dati dell’app.
 
 ## 4. Pagamenti
 69.000đ/mese: per il mercato VN usare MoMo/ZaloPay Business o bonifico QR (VietQR) — il MoR occidentale

@@ -54,7 +54,7 @@ una citazione solo qui o solo nel codice — passate da LEGAL_BASELINE.md.
 
 ## Deploy (Render)
 
-`render.yaml` incluso — Blueprint su dashboard.render.com. Env opzionali: `ANTHROPIC_API_KEY`, `ZALO_*`. Nota: `data/` è effimero sul free tier (il libro è demo; produzione → Postgres).
+`render.yaml` incluso — Blueprint su dashboard.render.com. Env opzionali: `ANTHROPIC_API_KEY`, `ZALO_*`. Lo storage usa Postgres quando `DATABASE_URL` è impostata; se il database non è raggiungibile, l’avvio si interrompe. Senza `DATABASE_URL`, usa JSON in `DATA_DIR` (default `data/`), adatto al demo locale. Su Render la directory locale è effimera: per i libri reali serve Postgres. `npm test` usa una directory temporanea isolata per il test end-to-end.
 
 ## Disclaimer
 

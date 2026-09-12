@@ -9,16 +9,16 @@
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 
-export const books = {};
-export const accounts = {};
+export const books = Object.create(null);
+export const accounts = Object.create(null);
 // Lista d'attesa pilota (hộ kinh doanh + đại lý thuế), chiave = telefono
 // normalizzato. Vive nello stesso store dei libri: su Render è Postgres, quindi
 // i lead sopravvivono ai redeploy — sono la pipeline del pilota, non cache.
-export const leads = {};
+export const leads = Object.create(null);
 // Piccolo key-value di servizio (token OA Zalo & co.). Deve stare NELLO STORE,
 // non nelle env: il refresh_token Zalo ruota a ogni rinnovo, quindi il valore
 // incollato a mano nella dashboard è già vecchio dopo il primo refresh.
-export const settings = {};
+export const settings = Object.create(null);
 
 let mode = "json";
 let pool = null;
@@ -60,7 +60,11 @@ export async function initStore(dataDir) {
       mode = "postgres";
       return mode;
     } catch (e) {
-      console.error("store: DATABASE_URL presente ma Postgres non raggiungibile → fallback JSON.", e.message);
+      await pool?.end().catch(() => {});
+      pool = null;
+      // A configured database is the source of truth. Never accept writes
+      // against an empty local store when it cannot be reached.
+      throw new Error("store: configured Postgres is unavailable; startup stopped");
     }
   }
 

@@ -30,7 +30,7 @@
 
   <header class="topbar">
     <div class="topbar-inner">
-      <a class="brand" href="/" translate="no">📒 Sổ Sạch</a>
+      <a class="brand" href="/" translate="no"> Sổ Sạch</a>
       <nav class="nav-actions">
         <button class="btn ghost" id="langBtn" type="button">EN</button>
       </nav>
@@ -44,8 +44,8 @@
       <p class="claim-sub" data-i18n="sub">Sổ bạn đã ghi trên Zalo sẽ gộp vào tài khoản web — xem mọi lúc, cho đại lý thuế xem giúp, và không mất sổ khi đổi điện thoại.</p>
 
       <!-- Anteprima: SOLO il conteggio (mai le voci — il token viaggia in URL) -->
-      <div class="claim-count hidden" id="countBox">📒 <span id="countLine"></span></div>
-      <div class="conf-note" id="loadingBox">⏳ …</div>
+      <div class="claim-count hidden" id="countBox"> <span id="countLine"></span></div>
+      <div class="conf-note" id="loadingBox"> …</div>
 
       <!-- Token scaduto/usato/invalido: messaggio garbato + fallback sul
            flusso codice esistente (che resta, per chi parte dal web). -->
@@ -102,8 +102,8 @@
       err_used: { vi: "Đường dẫn này đã được dùng rồi — sổ của bạn đã kết nối. Bạn chỉ cần đăng nhập trên web là thấy sổ.", en: "This link was already used — your book is linked. Just sign in on the web to see it." },
       err_invalid: { vi: "Đường dẫn không hợp lệ hoặc đã được thay bằng đường dẫn mới hơn. Bạn gõ \"menu\" trong Zalo Sổ Sạch để nhận đường dẫn mới nhé.", en: "This link is not valid, or a newer one has replaced it. Type \"menu\" in the Sổ Sạch Zalo chat to get a fresh one." },
       err_net: { vi: "Không kết nối được — bạn kiểm tra mạng rồi thử lại nhé.", en: "Couldn't reach the server — check your connection and try again." },
-      linking: { vi: "⏳ Đang kết nối…", en: "⏳ Linking…" },
-      done: { vi: "✅ Xong! Đang mở sổ của bạn…", en: "✅ Done! Opening your book…" },
+      linking: { vi: " Đang kết nối…", en: " Linking…" },
+      done: { vi: " Xong! Đang mở sổ của bạn…", en: " Done! Opening your book…" },
     };
     const T = (k, vars) => {
       let s = (I18N[k] || {})[LANG] || (I18N[k] || {}).vi || k;

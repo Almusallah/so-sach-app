@@ -71,8 +71,11 @@ export function register({ phone: rawPhone, pin, role = "ho", name = "", agentCo
 export function login({ phone: rawPhone, pin }) {
   const phone = normalizePhone(rawPhone);
   const acct = phone && accounts[phone];
-  if (!acct) return { error: "Không tìm thấy tài khoản — hãy đăng ký." };
-  if (hashPin(pin, acct.salt) !== acct.pinHash) return { error: "Sai mã PIN." };
+  const failure = { error: "Số điện thoại hoặc mã PIN không đúng." };
+  if (!/^\d{4,8}$/.test(String(pin || ""))) return failure;
+  // Hash even for unknown accounts to avoid exposing account existence through timing.
+  const got = hashPin(pin, acct?.salt || "sosach-login-placeholder");
+  if (!acct || !crypto.timingSafeEqual(Buffer.from(got, "hex"), Buffer.from(acct.pinHash, "hex"))) return failure;
   return { account: acct, token: makeToken(phone) };
 }
 

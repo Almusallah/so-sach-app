@@ -7,9 +7,10 @@ import http from "node:http";
 // alla sezione 8b per fabbricare un token già scaduto (il gancio test-mint
 // del server conia solo token freschi).
 import { mintClaimToken } from "../src/claim.js";
-import { readFileSync, writeFileSync, existsSync, rmSync } from "node:fs";
-import { join, dirname } from "node:path";
-import { fileURLToPath } from "node:url";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { once } from "node:events";
+import { join } from "node:path";
 
 // Porte nella fascia 3530-3539 riservata ai test di questo repo (bot/backend):
 // le altre corsie di lavoro girano server propri in parallelo su fasce diverse.
@@ -17,19 +18,10 @@ const PORT = 3530, BASE = `http://127.0.0.1:${PORT}`;
 // Porta del finto Apps Script (sezione 8): il server lo raggiunge solo perché
 // SHEETS_TEST_HOSTS whitelist-a 127.0.0.1 — in produzione la env non esiste.
 const FPORT = 3531;
+const TEST_DATA_DIR = mkdtempSync(join(tmpdir(), "sosach-e2e-"));
 const env = { ...process.env, PORT, NODE_ENV: "test", SESSION_SECRET: "test-secret-e2e",
-  DATABASE_URL: "", ANTHROPIC_API_KEY: "", DATA_DIR: "",
+  DATABASE_URL: "", ANTHROPIC_API_KEY: "", ZALO_OA_ACCESS_TOKEN: "", ZALO_OA_REFRESH_TOKEN: "", ZALO_APP_ID: "", ZALO_APP_SECRET: "", DATA_DIR: TEST_DATA_DIR,
   SHEETS_TEST_HOSTS: "127.0.0.1", SHEETS_DEBOUNCE_MS: "1000" };
-
-// ⚠️ DATA_DIR env è IGNORATA dal server (data/ è hard-coded accanto a
-// server.js): questo e2e scrive nei file VERI. Si fotografa lo stato prima
-// dello spawn e lo si ripristina nel finally — mai lasciare dietro account
-// di prova, mai committare data/.
-const DATA_DIR_REAL = join(dirname(fileURLToPath(import.meta.url)), "..", "data");
-const DATA_FILES = ["ledger.json", "accounts.json", "leads.json", "settings.json"]
-  .map((f) => join(DATA_DIR_REAL, f));
-const dataBackup = new Map();
-for (const f of DATA_FILES) if (existsSync(f)) dataBackup.set(f, readFileSync(f));
 
 let fake = null;   // finto ricevitore Apps Script, acceso nella sezione 8
 const srv = spawn("node", ["server.js"], { env, stdio: ["ignore", "pipe", "pipe"] });
@@ -489,9 +481,15 @@ try {
   };
 
   await zText("thu 2tr4"); await settle();
-  await zText("chi 500k"); await settle();
+  await zText("CHỈ PHÍ 500 NGHĨN cà phê hồm quà"); await settle();
   const beforeFix = await zCount();
   check("premessa: il libro Zalo ha 2 voci", () => assert.equal(beforeFix, 2));
+
+  for (const text of ["thuu 500k", "chi 500 nghim", "suaa", "hepl"]) {
+    await zText(text); await settle();
+    const beforeTypoCount = await zCount();
+    check(`Zalo typo ${text} does not mutate ledger`, () => assert.equal(beforeTypoCount, 2));
+  }
 
   await zText("sửa"); await settle();
   const afterAsk = await zCount();
@@ -711,6 +709,42 @@ try {
     assert.equal(hits.length, 0, hits.slice(0, 3).join(" | "));
   });
 
+  // Audit regressions: invalid fiscal input must never mutate the ledger.
+  const invalidEntries = [
+    { amount: -1 }, { amount: 0 }, { amount: 0.5 }, { amount: "Infinity" },
+    { amount: true }, { amount: [] }, { amount: Number.MAX_SAFE_INTEGER + 1 },
+    { date: "2026-99-01" }, { date: "2026-02-30" }, { date: 42 }, { date: {} },
+  ];
+  const beforeInvalid = await api("/api/ledger");
+  for (const invalid of invalidEntries) {
+    const r = await api("/api/ledger", { method: "POST", body: JSON.stringify({
+      type: "thu", amount: 5000, date: "2026-09-12", ...invalid,
+    }) });
+    check("reject invalid ledger input " + JSON.stringify(invalid), () => assert.equal(r.status, 400));
+  }
+  const afterInvalid = await api("/api/ledger");
+  check("invalid input leaves ledger readable and unchanged", () => {
+    assert.equal(afterInvalid.status, 200);
+    assert.deepEqual(afterInvalid.body.entries, beforeInvalid.body.entries);
+  });
+  for (const uid of ["__proto__", "constructor", "toString"]) {
+    const r = await api("/api/ledger?uid=" + uid, { headers: { authorization: "" } });
+    check("prototype-like sandbox is an ordinary empty ledger: " + uid, () => {
+      assert.equal(r.status, 200); assert.deepEqual(r.body.entries, []);
+    });
+  }
+  const wrongLogin = await api("/api/auth/login", { method: "POST",
+    body: JSON.stringify({ phone, pin: "0000" }) });
+  const missingLogin = await api("/api/auth/login", { method: "POST",
+    body: JSON.stringify({ phone: "0999999999", pin: "0000" }) });
+  check("login does not disclose whether an account exists", () => {
+    assert.equal(wrongLogin.status, 400); assert.deepEqual(wrongLogin.body, missingLogin.body);
+  });
+  let limited;
+  for (let i = 0; i < 11; i++) limited = await api("/api/auth/login", { method: "POST",
+    body: JSON.stringify({ phone: "0999999999", pin: "0000" }) });
+  check("repeated PIN guesses receive 429", () => assert.equal(limited.status, 429));
+
   // --- riepilogo -----------------------------------------------------------
   console.log("\n\x1b[1mE2E — 01/CNKD, Quý 3 năm 2026\x1b[0m");
   console.log("  Người nộp thuế :", dec2.taxpayer);
@@ -720,16 +754,13 @@ try {
   console.log(`  TNCN ${(dec2.rates.pit*100).toFixed(1)}%      :`, vnd(dec2.pit));
   console.log("  TỔNG PHẢI NỘP  :", vnd(dec2.total));
 } finally {
-  srv.kill();
-  fake?.close();
-  // Il server è morto (scritture sincrone: niente write in coda) — si
-  // ripristina data/ com'era prima dell'e2e; i file nati durante il test
-  // e assenti nel backup si eliminano.
-  await new Promise((r) => setTimeout(r, 400));
-  for (const f of DATA_FILES) {
-    if (dataBackup.has(f)) writeFileSync(f, dataBackup.get(f));
-    else if (existsSync(f)) rmSync(f);
+  if (srv.exitCode === null && srv.signalCode === null) {
+    const stopped = once(srv, "exit");
+    srv.kill();
+    await stopped;
   }
+  fake?.close();
+  rmSync(TEST_DATA_DIR, { recursive: true, force: true });
 }
 
 console.log("");

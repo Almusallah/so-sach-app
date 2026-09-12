@@ -8,6 +8,7 @@
 //  comando cambia, il testo cambia con lui.
 // ============================================================================
 import { parseAmount } from "./amount.js";
+import { foldVietnamese, withinOneEdit, nearWord } from "./text.js";
 
 // I vietnamiti scrivono spessissimo senza segni diacritici (tastiera, fretta,
 // telefono di qualcun altro): "sổ", "so", "SỔ" e "sô" devono valere uguale.
@@ -24,9 +25,7 @@ const EDGE_NOISE =
   /^[\p{Extended_Pictographic}\p{P}\p{S}\uFE00-\uFE0F\u200D\u20E3\s]+|[\p{Extended_Pictographic}\p{P}\p{S}\uFE00-\uFE0F\u200D\u20E3\s]+$/gu;
 
 export function normalize(s) {
-  const base = String(s || "").trim().toLowerCase()
-    .normalize("NFD").replace(/[̀-ͯ]/g, "")
-    .replace(/đ/g, "d");
+  const base = foldVietnamese(s).trim().replace(/\s+/g, " ");
   const stripped = base.replace(EDGE_NOISE, "");
   return stripped || base;
 }
@@ -121,20 +120,6 @@ export function matchCommand(raw) {
 // true se a e b distano al più 1 edit (inserimento/cancellazione/sostituzione).
 // Niente matrice di Levenshtein: con soglia 1 basta una scansione, e le
 // trasposizioni ("mneu") restano fuori di proposito — distanza 2.
-function withinOneEdit(a, b) {
-  if (a === b) return true;
-  if (Math.abs(a.length - b.length) > 1) return false;
-  if (a.length > b.length) [a, b] = [b, a];      // a è la più corta
-  let i = 0, j = 0, edits = 0;
-  while (i < a.length && j < b.length) {
-    if (a[i] === b[j]) { i++; j++; continue; }
-    if (++edits > 1) return false;
-    if (a.length === b.length) { i++; j++; }     // sostituzione
-    else { j++; }                                 // inserimento in b
-  }
-  return edits + (b.length - j) + (a.length - i) <= 1;
-}
-
 // Parole-denaro: sono l'INIZIO di un comando importo ("thu 2tr4"), non un
 // comando. "thu" nudo dista 1 da "thue" e senza questa lista un utente che ha
 // dimenticato l'importo riceverebbe il riepilogo del trimestre.
@@ -271,4 +256,26 @@ export function welcomeText() {
     "Mình lo phần sổ sách giúp bạn, bằng tiếng Việt dễ hiểu, không cần biết kế toán.\n\n" +
     "Bắt đầu đơn giản lắm: chụp một tờ hoá đơn bất kỳ rồi gửi vào đây."
   );
+}
+
+// Suggestions never execute commands. A user must resend the exact command;
+// "sửa" then follows the existing second-step deletion confirmation.
+export function suggestCommands(raw, lang = "vi") {
+  const n = normalize(raw);
+  if (n.length < 3 || n.length > 40 || /\d/.test(n) || /^[a-z0-9]{6}$/.test(n)
+      || MONEY_WORDS.has(n) || VN_STOP_WORDS.has(n)
+      || ["spa", "sea", "six", "sun", "sum", "sia", "sub", "fox", "sha"].includes(n)) return [];
+  if (matchCommand(n) || matchLangCommand(n)) return [];
+  const labels = lang === "en"
+    ? { menu: "help", quarter: "quarter", year: "year", fix: "undo", khai: "khai" }
+    : { menu: "menu", quarter: "quý", year: "sổ", fix: "sửa", khai: "khai" };
+  return COMMANDS.filter(c => c.match?.some(alias => nearWord(n, alias)))
+    .map(c => labels[c.key]).slice(0, 3);
+}
+
+export function suggestionText(suggestions, lang = "vi") {
+  const choices = suggestions.map(s => `• ${s}`).join("\n");
+  return lang === "en"
+    ? `Did you mean:\n${choices}\n\nNothing was recorded or changed. Send the intended command again exactly as shown.`
+    : `Có phải bạn muốn nhập:\n${choices}\n\nChưa ghi hay thay đổi gì trong sổ. Bạn gửi lại đúng lệnh muốn dùng như trên nhé.`;
 }

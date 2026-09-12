@@ -38,12 +38,13 @@
 //  dove l'estrazione ripiegava su demo invece di fallire. Meglio una domanda.
 // ============================================================================
 import { todayVN, addDaysVN } from "./vndate.js";
+import { foldVietnamese, nearWord } from "./text.js";
 
 // (?=\s|$) e NON \b: il \b di JS è ASCII-only, quindi /^chi\b/ aggancerebbe
 // "chiều nay…" ("ề" non è word-char) e il bot risponderebbe «vuoi ghi CHI?»
 // a una frase di conversazione.
-const THU = /^(thu|ban|bán|doanh thu|dt)(?=\s|$)/i;
-const CHI = /^(chi|mua|chi phi|chi phí|cp)(?=\s|$)/i;
+const THU = /^(doanh thu|thu|ban|dt)(?=\s|$)/i;
+const CHI = /^(chi phi|chi|mua|cp)(?=\s|$)/i;
 
 // "2tr4" → 2.400.000 : le cifre dopo l'unità si leggono come frazione di
 // milione (4 → 400, 45 → 450), quindi si allineano a destra su 3 posizioni.
@@ -54,7 +55,7 @@ function millionsWithTail(whole, tail) {
 }
 
 export function parseAmount(input) {
-  const s = String(input || "").trim().toLowerCase().replace(/\s+/g, " ");
+  const s = foldVietnamese(input).trim().replace(/\s+/g, " ");
   if (!s) return null;
 
   // 2tr4 / 2 triệu 4 / 2.4tr / 2tr / 2 chai — chai e củ valgono triệu (gergo
@@ -95,7 +96,7 @@ export function parseAmount(input) {
 const DATE_WORD = /(^|\s)(hôm qua|hom qua|hôm kia|hom kia)(?=\s|$)/i;
 
 function extractDateWord(s, today) {
-  const m = DATE_WORD.exec(s);
+  const m = DATE_WORD.exec(foldVietnamese(s));
   if (!m) return { rest: s, date: null };
   const w = m[2].toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
   const delta = w === "hom kia" ? -2 : -1;
@@ -119,17 +120,28 @@ const XI_AMBIGUOUS = /^\d+(?:[.,]\d+)?\s*(?:xị|xi)(?=\s|$)/i;
 //   {amount, needsType:true, date?}       solo cifre → si chiede thu o chi
 //   null                                  non è un importo
 export function parseMoneyCommand(raw, { today = todayVN() } = {}) {
-  const s = String(raw || "").trim();
+  const s = String(raw || "").normalize("NFC").trim().replace(/\s+/g, " ");
+  const folded = foldVietnamese(s);
   if (!s) return null;
 
-  const isThu = THU.test(s);
-  const isChi = CHI.test(s);
+  const isThu = THU.test(folded);
+  const isChi = CHI.test(folded);
   if (isThu || isChi) {
     const type = isThu ? "thu" : "chi";
-    const d = extractDateWord(s.replace(isThu ? THU : CHI, "").trim(), today);
+    const prefix = (isThu ? THU : CHI).exec(folded)[0];
+    const d = extractDateWord(s.slice(prefix.length).trim(), today);
     const rest = d.rest;
     if (!rest) return { type, needsAmount: true };       // prefisso nudo (o solo la data)
-    if (XI_AMBIGUOUS.test(rest)) return { type, needsAmount: true, ambiguousUnit: "xị" };
+    if (XI_AMBIGUOUS.test(foldVietnamese(rest))) return { type, needsAmount: true, ambiguousUnit: "xị" };
+
+    // Misspelled long units are proposals, even when the leading number could
+    // otherwise be misread as VND with the unit relegated to the description.
+    const unit = /^(\d+(?:[.,]\d+)?)\s*([a-z]{3,})(?=\s|$)/.exec(foldVietnamese(rest));
+    if (unit && !["trieu", "nghin", "ngan", "chai", "lit", "vnd"].includes(unit[2])) {
+      const matches = ["trieu", "nghin", "ngan"].filter(u => nearWord(unit[2], u));
+      if (matches.length) return { type, needsAmount: true, suggestions: matches.map(u =>
+        `${type} ${unit[1]} ${u}${rest.slice(unit[0].length)}${d.date ? (d.date === addDaysVN(today, -1) ? " hom qua" : " hom kia") : ""}`) };
+    }
 
     // 1) tutta la stringa è un importo → nessuna descrizione
     const full = parseAmount(rest);
@@ -146,10 +158,10 @@ export function parseMoneyCommand(raw, { today = todayVN() } = {}) {
     if (bestAmount) {
       const amountStr = tokens.slice(0, bestLen).join(" ");
       // gergo-contenitore + coda = probabile merce ("2 chai bia") → domanda
-      if (CONTAINER_UNIT.test(amountStr)) return { type, needsAmount: true };
+      if (CONTAINER_UNIT.test(foldVietnamese(amountStr))) return { type, needsAmount: true };
       // con una coda, un numero nudo minuscolo non è credibile come importo
       // ("thu 25 khách" NON è thu 25đ): serve un'unità o cifre ≥ 1000.
-      if (!SAFE_UNIT.test(amountStr) && bestAmount < 1000) return { type, needsAmount: true };
+      if (!SAFE_UNIT.test(foldVietnamese(amountStr)) && bestAmount < 1000) return { type, needsAmount: true };
       const description = tokens.slice(bestLen).join(" ")
         .replace(/^[\s,.;:!–—-]+|[\s,.;:!–—-]+$/g, "").slice(0, 200);
       return {
@@ -161,6 +173,19 @@ export function parseMoneyCommand(raw, { today = todayVN() } = {}) {
     // 3) prefisso riconosciuto, importo no → il chiamante fa la domanda
     //    mirata invece del muro-menu.
     return { type, needsAmount: true };
+  }
+
+  // Misspelled entry direction: preserve the entire remainder and suggest
+  // resending, never silently decide income versus expense.
+  const prefixTypo = /^([a-z]{3,5}) (.+)$/.exec(folded);
+  if (prefixTypo && !["khai", "thue", "qua", "khi", "hai", "chai"].includes(prefixTypo[1])) {
+    const tail = s.slice(prefixTypo[1].length + 1);
+    const candidates = ["thu", "chi"].filter(word => nearWord(prefixTypo[1], word));
+    const suggestions = candidates.map(word => `${word} ${tail}`).filter(candidate => {
+      const parsed = parseMoneyCommand(candidate, { today });
+      return parsed?.amount && !parsed.needsType && !parsed.suggestions;
+    });
+    if (suggestions.length) return { suggestions };
   }
 
   // Numero NUDO (al più con la parola-data): si chiede thu o chi, MAI si

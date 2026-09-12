@@ -90,7 +90,7 @@ function _json(o) {
       ? `<span class="pill ok">${ME.sub.pilot ? t("Gói pilot", "Pilot plan") : (ME.sub.plan === "pro" ? "Pro" : t("Cơ bản", "Core"))}</span>`
       : `<span class="pill">${t("Chưa có gói", "No plan")}</span>`;
     area.innerHTML = `
-      ${ME.role === "agent" ? `<span class="pill agent">🧑‍💼 ${t("Đại lý thuế", "Tax agent")} · ${ME.agentCode}</span>` : sub}
+      ${ME.role === "agent" ? `<span class="pill agent"> ${t("Đại lý thuế", "Tax agent")} · ${ME.agentCode}</span>` : sub}
       <button class="btn ghost" id="meBtn">${ME.name || ME.phone}</button>`;
     $("#meBtn").addEventListener("click", accountModal);
 
@@ -139,7 +139,7 @@ function _json(o) {
       });
       if (!r.ok) { $("#aErr").textContent = r.error || "error"; return; }
       localStorage.setItem(tokenKey, r.token);
-      closeModal(); toast(t("Xin chào " + (r.account.name || r.account.phone) + "! 👋", "Welcome!"));
+      closeModal(); toast(t("Xin chào " + (r.account.name || r.account.phone) + "! ", "Welcome!"));
       renderAcct();
     });
   }
@@ -192,7 +192,7 @@ function _json(o) {
       <div class="modal-head">${ME.name || ME.phone}</div>
       <div class="modal-body">
         ${ME.role === "agent"
-          ? `<div class="conf-note">🧑‍💼 ${t("Mã mời khách hàng của bạn:", "Your client invite code:")} <b>${ME.agentCode}</b><br/>${t("Khách nhập mã này khi đăng ký là sổ của họ hiện trong bảng của bạn — bạn hưởng 30% hoa hồng.", "Clients enter this code at sign-up and their books appear on your dashboard — you earn 30% revenue share.")}</div>`
+          ? `<div class="conf-note"> ${t("Mã mời khách hàng của bạn:", "Your client invite code:")} <b>${ME.agentCode}</b><br/>${t("Khách nhập mã này khi đăng ký là sổ của họ hiện trong bảng của bạn — bạn hưởng 30% hoa hồng.", "Clients enter this code at sign-up and their books appear on your dashboard — you earn 30% revenue share.")}</div>`
           : `<div class="conf-note">${subLine}</div>
              <div class="plans">
                ${plans.map((p) => `
@@ -206,15 +206,15 @@ function _json(o) {
                <div style="display:flex;gap:8px"><input id="linkCode" placeholder="DL1234" style="flex:1"/><button class="btn ghost" id="linkGo">${t("Kết nối", "Link")}</button></div>
                ${ME.agentPhone ? `<small>${t("Đang kết nối với đại lý", "Linked to agent")}: ${ME.agentPhone}</small>` : ""}
              </div>
-             <div class="field" style="margin-top:10px"><label>💬 ${t("Kết nối Zalo", "Connect Zalo")}</label>
+             <div class="field" style="margin-top:10px"><label> ${t("Kết nối Zalo", "Connect Zalo")}</label>
                ${ME.zaloLinked
-                 ? `<div class="conf-note">✅ ${t("Đã kết nối Zalo — sổ trên Zalo và web là một.", "Zalo linked — your Zalo and web ledger are one.")}</div>`
+                 ? `<div class="conf-note"> ${t("Đã kết nối Zalo — sổ trên Zalo và web là một.", "Zalo linked — your Zalo and web ledger are one.")}</div>`
                  : `<button class="btn ghost block" id="zaloLinkBtn">${t("Lấy mã kết nối Zalo", "Get Zalo link code")}</button>
                     <small>${t("Để gửi hoá đơn qua Zalo mà sổ vẫn về tài khoản này (và đại lý thuế xem được).", "So receipts you send on Zalo land in this account (and your tax agent can see them).")}</small>`}
              </div>`}
         ${sheetsSection}
         <div style="display:flex;gap:9px;margin-top:14px">
-          <a class="btn ghost block" href="/api/export.csv" onclick="this.href='/api/export.csv'" id="csvBtn">📥 ${t("Xuất Excel (CSV)", "Export Excel (CSV)")}</a>
+          <a class="btn ghost block" href="/api/export.csv" onclick="this.href='/api/export.csv'" id="csvBtn"> ${t("Xuất Excel (CSV)", "Export Excel (CSV)")}</a>
           <button class="btn ghost block" id="logoutBtn">${t("Đăng xuất", "Sign out")}</button>
         </div>
       </div>`);
@@ -222,19 +222,19 @@ function _json(o) {
       b.addEventListener("click", async () => {
         const r = await api("/api/billing/subscribe", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ plan: b.dataset.plan }) });
         if (r.checkoutUrl) { window.location.href = r.checkoutUrl; return; }
-        if (r.ok) { toast(t("✅ Đã kích hoạt gói pilot 30 ngày", "✅ 30-day pilot plan activated")); closeModal(); renderAcct(); }
-        else showError("❌ " + (r.error || "error"));
+        if (r.ok) { toast(t(" Đã kích hoạt gói pilot 30 ngày", " 30-day pilot plan activated")); closeModal(); renderAcct(); }
+        else showError(" " + (r.error || "error"));
       }));
     $("#linkGo")?.addEventListener("click", async () => {
       const r = await api("/api/link-agent", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: $("#linkCode").value }) });
-      if (r.ok) { toast(t("✅ Đã kết nối với đại lý " + r.agent.name, "✅ Linked to " + r.agent.name)); closeModal(); renderAcct(); }
-      else showError("❌ " + (r.error || "error"));
+      if (r.ok) { toast(t(" Đã kết nối với đại lý " + r.agent.name, " Linked to " + r.agent.name)); closeModal(); renderAcct(); }
+      else showError(" " + (r.error || "error"));
     });
     $("#zaloLinkBtn")?.addEventListener("click", async () => {
       const r = await api("/api/link/zalo-code", { method: "POST" });
-      if (!r.ok) return showError("❌ " + (r.error || "error"));
+      if (!r.ok) return showError(" " + (r.error || "error"));
       showModal(`
-        <div class="modal-head">💬 ${t("Kết nối Zalo", "Connect Zalo")}</div>
+        <div class="modal-head"> ${t("Kết nối Zalo", "Connect Zalo")}</div>
         <div class="modal-body">
           <div class="conf-note">${t("Mở OA <b>Sổ Sạch</b> trên Zalo và gửi mã này vào khung chat:", "Open the <b>Sổ Sạch</b> OA on Zalo and send this code in the chat:")}</div>
           <div style="font-size:2.1rem;font-weight:800;letter-spacing:6px;text-align:center;margin:16px 0;color:var(--giada-ink);font-family:monospace">${r.code}</div>
@@ -251,7 +251,7 @@ function _json(o) {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ url: $("#shUrl").value.trim(), secret: $("#shSecret").value }),
       });
-      if (!r.ok) return showError("❌ " + (r.error || "error"));
+      if (!r.ok) return showError(" " + (r.error || "error"));
       if (r.push?.ok) { hideError(); toast(T("sh_saved")); }
       else showError(T("sh_test_fail", { e: r.push?.error || "?" }));
       accountModal();   // ri-renderizza con lo stato di sincronizzazione fresco
@@ -259,12 +259,12 @@ function _json(o) {
     $("#shPushNow")?.addEventListener("click", async () => {
       const r = await api("/api/sheets/push", { method: "POST" });
       if (r.ok) { hideError(); toast(T("sh_pushed")); accountModal(); }
-      else showError("❌ " + (r.error || "error"));
+      else showError(" " + (r.error || "error"));
     });
     $("#shDisc")?.addEventListener("click", async () => {
       const r = await api("/api/sheets/config", { method: "DELETE" });
       if (r.ok) { toast(T("sh_removed")); accountModal(); }
-      else showError("❌ " + (r.error || "error"));
+      else showError(" " + (r.error || "error"));
     });
     $("#shCopy")?.addEventListener("click", async () => {
       // Si copia dalla costante GS_CODE, mai dal <pre>: l'auto-traduzione del
@@ -319,7 +319,7 @@ function _json(o) {
       await api("/api/profile", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ category: $("#obCat").value, revenueEstimate: Number($("#obRev").value) }) });
       localStorage.setItem("ss_onboarded_" + ME.phone, "1");
-      closeModal(); toast(t("Sẵn sàng! Chụp hoá đơn đầu tiên đi 📷", "Ready! Snap your first receipt 📷")); refresh();
+      closeModal(); toast(t("Sẵn sàng! Chụp hoá đơn đầu tiên đi ", "Ready! Snap your first receipt ")); refresh();
     });
   }
 
@@ -345,10 +345,10 @@ function _json(o) {
     const qs = lastQuarters();
     const load = async (y, q) => {
       const d = await api(`/api/agent/client/${phone}/declaration?year=${y}&q=${q}`);
-      if (!d.ok) return showError("❌ " + (d.error || ""));
+      if (!d.ok) return showError(" " + (d.error || ""));
       const pr = (n) => (n * 100).toFixed(1).replace(".0", "");
       showModal(`
-        <div class="modal-head">📄 ${t("Tờ khai quý — bản nháp", "Quarterly declaration — draft")}</div>
+        <div class="modal-head"> ${t("Tờ khai quý — bản nháp", "Quarterly declaration — draft")}</div>
         <div class="modal-body decl">
           <h4>${d.form}</h4>
           <div class="sub">${d.period}</div>
@@ -366,11 +366,11 @@ function _json(o) {
             ${d.declaredRevenue ? `<tr><td>${t("Trong đó tự khai", "Of which self-declared")}</td><td>${vnd(d.declaredRevenue)}</td></tr>` : ""}
           </table>
           ${d.exempt ? `<div class="conf-note">${d.exemptNote}</div>` : ""}
-          <div class="conf-note">🧑‍💼 ${t("Đại lý thuế lập", "Prepared by tax agent")}: <b>${escHtml(d.agent.name)}</b> (${d.agent.phone})</div>
+          <div class="conf-note"> ${t("Đại lý thuế lập", "Prepared by tax agent")}: <b>${escHtml(d.agent.name)}</b> (${d.agent.phone})</div>
           <div class="disc">${d.disclaimer}</div>
-          <div class="share-foot">📒 ${t("Tạo bởi", "Made with")} <b>Sổ Sạch</b> — sosach.com.vn</div>
+          <div class="share-foot"> ${t("Tạo bởi", "Made with")} <b>Sổ Sạch</b> — sosach.com.vn</div>
           <div style="display:flex;gap:9px;margin-top:14px" class="no-print">
-            <button class="btn solid block" onclick="window.print()">🖨️ ${t("In / Lưu PDF", "Print / Save PDF")}</button>
+            <button class="btn solid block" onclick="window.print()"> ${t("In / Lưu PDF", "Print / Save PDF")}</button>
             <button class="btn ghost block" id="agDeclClose">${t("Đóng", "Close")}</button>
           </div>
         </div>`);
@@ -388,7 +388,7 @@ function _json(o) {
   async function downloadClientCsv(phone) {
     const res = await fetch(`/api/agent/client/${phone}/export.csv`, {
       headers: { Authorization: "Bearer " + window.SS.getToken() } });
-    if (!res.ok) return showError("❌ CSV: " + res.status);
+    if (!res.ok) return showError(" CSV: " + res.status);
     const blob = await res.blob();
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
@@ -405,7 +405,7 @@ function _json(o) {
       box.innerHTML = `<div class="empty">${t("Chưa có khách. Gửi mã " + r.agentCode + " cho khách của bạn — họ nhập khi đăng ký.", "No clients yet. Share code " + r.agentCode + " — clients enter it at sign-up.")}</div>`;
       return;
     }
-    // Chip di stato: 💬 Zalo collegato · 📊 Sheets (verde ok / ambra rotto) ·
+    // Chip di stato:  Zalo collegato ·  Sheets (verde ok / ambra rotto) ·
     // lettera del Điểm Sổ Sạch. title= per il dettaglio al passaggio.
     const flags = (c) => {
       const shTitle = !c.sheets ? t("Chưa kết nối Google Sheets", "Google Sheets not connected")
@@ -413,42 +413,42 @@ function _json(o) {
         : c.sheets.lastPushAt ? t("Sheets: đẩy lần cuối ", "Sheets: last push ") + dmyFull(c.sheets.lastPushAt.slice(0, 10))
         : t("Sheets: đã kết nối, chưa đẩy", "Sheets: connected, no push yet");
       return `
-        <span class="flag ${c.zaloLinked ? "on" : "off"}" title="${c.zaloLinked ? t("Đã kết nối Zalo", "Zalo linked") : t("Chưa kết nối Zalo", "Zalo not linked")}">💬</span>
-        <span class="flag ${!c.sheets ? "off" : c.sheets.lastPushOk === false ? "warn" : "on"}" title="${shTitle}">📊</span>
+        <span class="flag ${c.zaloLinked ? "on" : "off"}" title="${c.zaloLinked ? t("Đã kết nối Zalo", "Zalo linked") : t("Chưa kết nối Zalo", "Zalo not linked")}">Zalo</span>
+        <span class="flag ${!c.sheets ? "off" : c.sheets.lastPushOk === false ? "warn" : "on"}" title="${shTitle}">Sheets</span>
         <span class="gr g${c.score}" title="${t("Điểm Sổ Sạch", "Sổ Sạch Score")}">${c.score}</span>`;
     };
     box.innerHTML = `<table>
       <tr><th>${t("Khách", "Client")}</th><th>${t("Bút toán", "Entries")}</th><th style="text-align:right">${t("Doanh thu " + r.quarter, "Revenue " + r.quarter)}</th><th style="text-align:right">${t("Thuế ước tính", "Est. tax")}</th><th>${t("Kết nối", "Status")}</th><th></th></tr>
       ${r.clients.map((c) => `
         <tr>
-          <td><b>${escHtml(c.name)}</b><div class="src">${c.phone}${c.subActive ? " · ✅" : ""}</div></td>
+          <td><b>${escHtml(c.name)}</b><div class="src">${c.phone}${c.subActive ? (t(" · Đang hoạt động", " · Active")) : ""}</div></td>
           <td>${c.entries}${c.lastEntryAt ? `<div class="src" title="${t("Bút toán gần nhất", "Latest entry")}">${dmy(c.lastEntryAt)}</div>` : ""}</td>
           <td class="amt">${vnd(c.quarterRevenue)}</td>
           <td class="amt">${c.exempt ? t("Miễn", "Exempt") : vnd(c.quarterTax)}</td>
           <td class="agent-flags">${flags(c)}</td>
           <td class="agent-actions">
             <button class="btn ghost" data-view="${c.phone}">${t("Xem sổ", "View")}</button>
-            <button class="btn ghost" data-decl="${c.phone}">📄 ${t("Tờ khai", "Declaration")}</button>
+            <button class="btn ghost" data-decl="${c.phone}"> ${t("Tờ khai", "Declaration")}</button>
           </td>
         </tr>`).join("")}
     </table>
-    <div class="src" style="margin-top:8px">💬 Zalo · 📊 Google Sheets · ${t("chữ cái = Điểm Sổ Sạch · ngày dưới số bút toán = lần ghi gần nhất", "letter = Sổ Sạch Score · date under entries = latest entry")}</div>`;
+    <div class="src" style="margin-top:8px"> Zalo ·  Google Sheets · ${t("chữ cái = Điểm Sổ Sạch · ngày dưới số bút toán = lần ghi gần nhất", "letter = Sổ Sạch Score · date under entries = latest entry")}</div>`;
     box.querySelectorAll("[data-decl]").forEach((b) =>
       b.addEventListener("click", () => agentDeclModal(b.dataset.decl)));
     box.querySelectorAll("[data-view]").forEach((b) =>
       b.addEventListener("click", async () => {
         const d = await api("/api/agent/client/" + b.dataset.view);
-        if (!d.ok) return showError("❌ " + (d.error || ""));
+        if (!d.ok) return showError(" " + (d.error || ""));
         showModal(`
-          <div class="modal-head">📒 ${escHtml(d.client.name || "")} — ${d.quarter.label}</div>
+          <div class="modal-head"> ${escHtml(d.client.name || "")} — ${d.quarter.label}</div>
           <div class="modal-body">
             <div class="conf-note">${t("Thu", "Income")}: <b>${vnd(d.quarter.revenue)}</b> · ${t("Thuế quý ước tính", "Est. quarterly tax")}: <b>${d.tax.exempt ? t("miễn", "exempt") : vnd(d.tax.total)}</b> · ${t("Hạn", "Due")}: ${d.deadline.deadline}</div>
             <div class="ledger">${d.entries.length ? `<table>
               ${d.entries.slice(0, 30).map((e) => `<tr class="${e.type}"><td>${e.date}</td><td>${escHtml(e.counterparty || e.description || "")}</td><td class="amt">${e.type === "thu" ? "+" : "−"}${vnd(e.amount)}</td></tr>`).join("")}
             </table>` : `<div class="empty">${t("Sổ trống", "Empty ledger")}</div>`}</div>
             <div style="display:flex;gap:9px;margin-top:12px">
-              <button class="btn ghost block" id="agCsvBtn">📥 CSV</button>
-              <button class="btn ghost block" id="agDeclBtn">📄 ${t("Tờ khai", "Declaration")}</button>
+              <button class="btn ghost block" id="agCsvBtn"> CSV</button>
+              <button class="btn ghost block" id="agDeclBtn"> ${t("Tờ khai", "Declaration")}</button>
               <button class="btn ghost block" id="dClose2">${t("Đóng", "Close")}</button>
             </div>
           </div>`);

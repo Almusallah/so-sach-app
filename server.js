@@ -15,10 +15,10 @@ import {
 } from "./src/tax.js";
 import { extractReceipt, extractionMode } from "./src/extract.js";
 import { zaloEnabled, verifyWebhook, webhookSecretStatus, sendText, fetchImageBase64, formatEntryMessage, formatQuarterMessage, formatYearMessage, formatLowConfidenceMessage, tokenStatus, vnDate } from "./src/zalo.js";
-import { matchCommand, matchCommandFuzzy, matchLangCommand, normalize, menuText, parseKhaiCommand } from "./src/commands.js";
+import { matchCommand, matchCommandFuzzy, matchLangCommand, normalize, menuText, parseKhaiCommand, suggestCommands, suggestionText } from "./src/commands.js";
 import { makePendingStore } from "./src/pending.js";
 import { buildDeclaration } from "./src/declaration.js";
-import { bootstrapFromEnv, exchangeOaCode } from "./src/zalo_token.js";
+import { bootstrapFromEnv, exchangeOaCode, getAccessToken } from "./src/zalo_token.js";
 import {
   initStore, storeMode, books, accounts, leads, getBook,
   persistBook, persistAccount,
@@ -28,7 +28,7 @@ import { register, login, publicAccount, findAgentByCode, findAccountByZaloId, c
 import { PLANS, payosEnabled, createPaymentLink, verifyPayosWebhook, activateSub, subActive } from "./src/billing.js";
 import { sosachScore } from "./src/score.js";
 import { parseMoneyCommand } from "./src/amount.js";
-import { todayVN } from "./src/vndate.js";
+import { todayVN, realDate } from "./src/vndate.js";
 import { applyOpening, openingOf, declaredRevenue, latestCorrectable } from "./src/opening.js";
 import { sampleEntries, SAMPLE_PROFILE } from "./src/sample.js";
 import { demoAgency } from "./src/demo_agency.js";
@@ -41,7 +41,7 @@ const app = express();
 // questo il rate limit sotto sarebbe un unico secchio globale.
 app.set("trust proxy", 1);
 const PORT = process.env.PORT || 3500;
-const DATA_DIR = join(__dirname, "data");
+const DATA_DIR = process.env.DATA_DIR || join(__dirname, "data");
 
 // ---- Rate limit (finestra scorrevole in memoria, zero dipendenze) --------------
 // /api/extract è pubblico E spende crediti Anthropic a ogni chiamata: senza
@@ -50,7 +50,7 @@ const DATA_DIR = join(__dirname, "data");
 const buckets = new Map();
 let globalDay = "", globalCount = 0;
 
-function rateLimit({ windowMs, max, globalMax, name }) {
+function rateLimit({ windowMs, max, globalMax, name, keyFor }) {
   return (req, res, next) => {
     const now = Date.now();
     const today = new Date(now).toISOString().slice(0, 10);
@@ -58,7 +58,7 @@ function rateLimit({ windowMs, max, globalMax, name }) {
     if (globalMax && globalCount >= globalMax) {
       return res.status(429).json({ error: "Hôm nay đã đạt giới hạn dùng thử. Vui lòng thử lại ngày mai." });
     }
-    const key = name + ":" + (req.ip || "?");
+    const key = name + ":" + (keyFor ? keyFor(req) : (req.ip || "?"));
     const b = buckets.get(key);
     if (!b || now > b.reset) buckets.set(key, { n: 1, reset: now + windowMs });
     else if (b.n >= max) {
@@ -699,7 +699,9 @@ async function handleZaloEvent(event) {
         // Il totale di fine giornata scritto a mano: la via principale per il
         // FATTURATO di un quán, dove le foto funzionano solo per le spese.
         const vnd = (n) => n.toLocaleString("vi-VN") + "đ";
-        if (money.needsAmount) {
+        if (money.suggestions) {
+          await sendText(uid, suggestionText(money.suggestions, lang));
+        } else if (money.needsAmount) {
           // Prefisso THU/CHI riconosciuto ma importo illeggibile (o "xị",
           // ambiguo per regione — vedi src/amount.js): domanda MIRATA, non il
           // muro-menu che suona come «non ti ho capito».
@@ -753,7 +755,9 @@ async function handleZaloEvent(event) {
         // Il testo sconosciuto riceve il menu: è output di menuText, quindi
         // porta lo stesso re-prompt del comando "menu" (stessa riga, stessa
         // condizione — mai una variante in più da tenere allineata).
-        await sendText(uid, menuText({ linked: !!findAccountByZaloId(uid), lang }) + claimReminderFor(uid, lang));
+        const suggestions = suggestCommands(rawText, lang);
+        await sendText(uid, suggestions.length ? suggestionText(suggestions, lang)
+          : menuText({ linked: !!findAccountByZaloId(uid), lang }) + claimReminderFor(uid, lang));
       }
     } else if (String(event.event_name || "").startsWith("user_send") && event?.sender?.id) {
       // RAMO DI DEFAULT (prima non c'era): vocale, file, video, contatto… —
@@ -904,7 +908,7 @@ app.get("/api/config", (_req, res) =>
 );
 
 // ---- Auth ----------------------------------------------------------------------
-app.post("/api/auth/register", async (req, res) => {
+app.post("/api/auth/register", rateLimit({ windowMs: 15 * 60_000, max: 30, name: "register" }), async (req, res) => {
   const out = register(req.body || {});
   if (out.error) return res.status(400).json({ error: out.error });
   const phone = out.account.phone;
@@ -919,7 +923,11 @@ app.post("/api/auth/register", async (req, res) => {
   res.json({ ok: true, token: out.token, account: publicAccount(out.account) });
 });
 
-app.post("/api/auth/login", (req, res) => {
+const loginIpLimit = rateLimit({ windowMs: 15 * 60_000, max: 30, name: "login-ip" });
+const loginPhoneLimit = rateLimit({ windowMs: 15 * 60_000, max: 10, name: "login-phone",
+  keyFor: (req) => normalizePhone(req.body?.phone) || (req.ip || "?") });
+
+app.post("/api/auth/login", loginIpLimit, loginPhoneLimit, (req, res) => {
   const out = login(req.body || {});
   if (out.error) return res.status(400).json({ error: out.error });
   res.json({ ok: true, token: out.token, account: publicAccount(out.account) });
@@ -966,7 +974,7 @@ app.get("/api/claim/preview/:token", rateLimit({ windowMs: 15 * 60_000, max: 30,
 // valida e mai si sovrascrive; registrazione hộ altrimenti) → zaloId collegato
 // → mergeZaloBook (la macchina esistente: migra anche la config Sheets e
 // tocca la coda di push) → il token si consuma. Stesso secchio rate "claim".
-app.post("/api/claim", rateLimit({ windowMs: 15 * 60_000, max: 30, name: "claim" }), async (req, res) => {
+app.post("/api/claim", rateLimit({ windowMs: 15 * 60_000, max: 30, name: "claim" }), loginIpLimit, loginPhoneLimit, async (req, res) => {
   const { token: claimToken, phone: rawPhone, pin, name } = req.body || {};
   const v = verifyClaimToken(claimToken, { secret: CLAIM_SECRET, registry: claimRegistry });
   if (v.error) return res.status(CLAIM_ERROR_STATUS[v.error]).json({ error: CLAIM_ERROR_VI[v.error], code: v.error });
@@ -1145,12 +1153,17 @@ const WEB_PROVENANCES = new Set(["manual", "photo", "bank", "pos", "einvoice"]);
 app.post("/api/ledger", async (req, res) => {
   const uid = uidFor(req);
   const { type, amount, date, counterparty, description, provenance } = req.body || {};
-  if (!["thu", "chi"].includes(type) || !Number(amount))
-    return res.status(400).json({ error: "type thu|chi e amount richiesti" });
+  const amountVnd = (typeof amount === "number" || (typeof amount === "string" && /^\d+$/.test(amount)))
+    ? Number(amount) : NaN;
+  if (!["thu", "chi"].includes(type) || !Number.isSafeInteger(amountVnd) || amountVnd <= 0)
+    return res.status(400).json({ error: "Số tiền phải là số nguyên dương (VND)." });
+  const entryDate = date === undefined || date === "" ? todayVN() : date;
+  if (typeof entryDate !== "string" || !realDate(entryDate))
+    return res.status(400).json({ error: "Ngày không hợp lệ (YYYY-MM-DD)." });
   const entry = {
     id: "e" + Date.now() + Math.random().toString(36).slice(2, 6),
-    type, amount: Math.round(Number(amount)),
-    date: date || todayVN(),
+    type, amount: amountVnd,
+    date: entryDate,
     counterparty: String(counterparty || "").slice(0, 120),
     description: String(description || "").slice(0, 200),
     source: "web",
@@ -1181,7 +1194,7 @@ app.post("/api/profile", async (req, res) => {
   const { name, category, revenueEstimate, lang } = req.body || {};
   const saved = await mutateBookDurable(uid, (b) => {
     if (name !== undefined) b.profile.name = String(name).slice(0, 120);
-    if (category && CATEGORIES[category]) b.profile.category = category;
+    if (typeof category === "string" && Object.hasOwn(CATEGORIES, category)) b.profile.category = category;
     if (revenueEstimate !== undefined) b.profile.revenueEstimate = Math.max(0, Number(revenueEstimate) || 0);
     // lingua del bot/web: whitelist esplicita, come category — un valore fuori
     // da "vi"|"en" si ignora in silenzio, mai un 400 per un campo opzionale
@@ -1471,7 +1484,7 @@ app.get("/api/agent/client/:phone/export.csv", requireAuth, (req, res) => {
 });
 
 app.get("/healthz", (_req, res) => res.json({
-  ok: true, store: storeMode(), billing: payosEnabled() ? "payos" : "pilot",
+  ok: true, revision: process.env.RENDER_GIT_COMMIT || null, store: storeMode(), billing: payosEnabled() ? "payos" : "pilot",
   // expiresInMin rende visibile a colpo d'occhio se la catena token è viva:
   // è l'unico modo per accorgersi che il bot ha smesso di rispondere.
   zalo: tokenStatus(),
@@ -1484,3 +1497,6 @@ const mode = await initStore(DATA_DIR);
 await bootstrapFromEnv();
 app.listen(PORT, () =>
   console.log(`📒 Sổ Sạch http://localhost:${PORT} (extraction: ${extractionMode()}, zalo: ${zaloEnabled()}, store: ${mode}, billing: ${payosEnabled() ? "payos" : "pilot"})`));
+
+// Refresh expired OA credentials at startup without sending any user message.
+void getAccessToken().catch(() => console.error("Zalo startup token check failed"));
