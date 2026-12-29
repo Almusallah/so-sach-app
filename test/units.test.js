@@ -1283,6 +1283,7 @@ test("parseCorrection: corregge, o è una riparazione?", () => {
     ["sửa thành 500k", { amount: 500_000 }], ["sửa lại thu 500k", { amount: 500_000, type: "thu" }], ["sửa 500k", { amount: 500_000 }],
     ["sửa thu 500k thành 600k", { amount: 600_000, old: 500_000 }], ["sửa thành chi 500k", { amount: 500_000, type: "chi" }],
     ["xoá khoản 1tr", { del: true, old: 1_000_000 }], ["xoá khoản vừa ghi", { del: true }], ["huỷ 500k", { del: true, old: 500_000 }],
+    ["sửa chi thành 500k", { amount: 500_000, side: "chi" }], ["sửa doanh thu thành 500k", { amount: 500_000, side: "thu" }],
     ["nhầm rồi, 500k mới đúng", { amount: 500_000 }], ["ghi nhầm", { del: true }], ["sửa lại giúp em cái đó với", { unclear: true }],
     ["sửa", null], ["xoá", null], ["sửa xe 200k", null], ["sửa quạt hỏng 150k", null], ["sửa chữa tủ lạnh 1tr", null], ["huỷ đơn 200k", null],
     ["xoá dữ liệu", null], ["thu 500k", null], ["chi 200k sửa xe", null], ["đổi gas 400k", null],

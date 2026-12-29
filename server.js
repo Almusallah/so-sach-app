@@ -463,7 +463,7 @@ const wantsWipe = (n) => /(^| )(xoa|delete)( |$)/.test(n) && !/\d|khoan/.test(n)
 
 // In attesa dei termini: ciò che la persona voleva registrare, in ordine. Un
 // giorno intero, perché "đồng ý" può arrivare la sera dopo la chiusura.
-//   { items: [{ entry } | { photo } | { khai }], left: quanti non ci stavano }
+//   { items: [{ entry } | { photo } | { khai, ks }], left: quanti non ci stavano }
 const pendingTerms = makePendingStore({ ttlMs: 24 * 60 * 60_000 });
 const HELD_MAX = 20;
 
@@ -516,10 +516,13 @@ async function showTerms(uid, lang, what) {
 async function flushHeld(uid, lang) {
   const held = pendingTerms.take(uid);
   if (!held) return false;
-  const entries = held.items.filter((i) => i.entry).map((i) => i.entry);
-  if (entries.length && !(await recordZalo(uid, lang, entries))) { pendingTerms.put(uid, held); return true; }
-  for (const i of held.items) {
-    if (i.khai) await onKhai(uid, i.khai, parseKhaiList(i.khai), lang);
+  // In ordine: il totale di un trimestre comprende le voci scritte prima, non
+  // quelle dopo. Le voci di fila vanno insieme.
+  while (held.items.length) {
+    const other = held.items.findIndex((i) => !i.entry), run = other < 0 ? held.items.length : other;
+    if (run && !(await recordZalo(uid, lang, held.items.slice(0, run).map((i) => i.entry)))) { pendingTerms.put(uid, held); return true; }
+    const [i] = held.items.splice(0, run || 1);
+    if (i.khai) await onKhai(uid, i.khai, i.ks, lang);
     if (i.photo) await onPhoto(uid, i.photo, lang);
   }
   return true;
@@ -567,9 +570,10 @@ const badPhoto = (e) => /^(bad |no JSON)/.test(e.message)
 async function onPhoto(uid, url, lang) {
   // Una nuova foto chiude le altre domande; le foto poco leggibili invece
   // restano in fila, e un "1" vale per quella di cui si è chiesto.
-  const open = pendingMoney.take(uid);
-  for (const q of [pendingDeletes, pendingKhai, pendingTrade, pendingWipe]) q.take(uid);
-  if (open) await sendText(uid, notSaved(lang, open));
+  const open = pendingMoney.take(uid) || pendingDeletes.take(uid)?.fresh, quarter = pendingKhai.take(uid);
+  for (const q of [pendingDeletes, pendingTrade, pendingWipe]) q.take(uid);
+  if (open?.amount || open?.list) await sendText(uid, notSaved(lang, open));      // "chi" e poi lo scontrino: è la risposta
+  if (quarter) await sendText(uid, khaiNotSaved(lang, quarter));
   if (!url) {
     // Zalo consegna alcuni dati solo a IP vietnamiti: se un giorno tagliasse
     // anche l'allegato, questa riga è l'unico modo di accorgersene.
@@ -661,7 +665,8 @@ async function onMoney(uid, lang, money) {
 
 // Dopo ogni risposta: se restano foto da chiarire e nessuna altra domanda è
 // aperta, si richiede della prima. Dopo due volte senza risposta si lascia.
-const photoAsks = new WeakMap();
+// photoRetype: prima di questa se n'è scartata una, che si riscrive a mano.
+const photoAsks = new WeakMap(), photoRetype = new WeakSet();
 async function onText(uid, rawText) {
   await answerText(uid, rawText);
   const photos = photosLeft.take(uid);
@@ -669,7 +674,8 @@ async function onText(uid, rawText) {
   if (YES_PENDING(uid)) { photosLeft.put(uid, photos); return; }
   const lang = books[zaloBookUid(uid)]?.profile?.lang || "vi", times = (photoAsks.get(photos[0]) || 0) + 1;
   if (times > 2) {
-    await sendText(uid, L(lang, "📷 Ảnh lúc nãy mình chưa ghi. Khi nào cần, bạn gửi lại nhé.", "📷 The earlier photo is not recorded. Send it again whenever you like."));
+    const list = photos.map((p) => vndText(p.amount)).join(", ");
+    await sendText(uid, L(lang, `📷 Ảnh lúc nãy mình chưa ghi: ${list}. Khi nào cần, bạn gửi lại nhé.`, `📷 Not recorded from your earlier photos: ${list}. Send them again whenever you like.`));
     return;
   }
   photoAsks.set(photos[0], times);
@@ -760,6 +766,7 @@ async function answerText(uid, rawText) {
     const keep = yes || /^(ok |da |u )?(luu|dung rui)( (di|nhe|nha|a|lai|giup|ban|minh|em))*$/.test(n);
     if (keep || n === "2" || n === "3" || no || wrong) {
       if (rest.length) photosLeft.put(uid, rest);
+      if (rest.length && !keep) photoRetype.add(rest[0]);
       if (keep) await recordZalo(uid, lang, [first]);
       else await sendText(uid, n === "2"
         ? L(lang, "👍 Bạn chụp lại rõ hơn rồi gửi vào đây nhé.", "👍 Take a clearer photo and send it here.")
@@ -768,20 +775,36 @@ async function answerText(uid, rawText) {
       return;
     }
     // Altro messaggio: si esegue, poi la fila riprende (onText). Una voce chiara
-    // dello stesso tipo è la terza opzione: sostituisce la prima foto.
+    // dello stesso tipo, o dello stesso importo, è la terza opzione: sostituisce
+    // la prima foto. Non se riscrive a mano quella appena scartata.
     const m = parseMoneyCommand(rawText, { today: todayVN() });
-    const left = m?.type === first.type && m.amount && !Object.keys(m).some((k) => k.startsWith("needs")) ? rest : photos;
+    const typed = m?.type && m.amount && !Object.keys(m).some((k) => k.startsWith("needs")) && !asksSomething(rawText, m);
+    const closes = typed && (m.amount === first.amount || (m.type === first.type && !photoRetype.has(first)));
+    if (typed) photoRetype.delete(first);
+    const left = closes ? rest : photos;
     if (left.length) photosLeft.put(uid, left);
+    if (closes && m.amount !== first.amount) await sendText(uid, L(lang, `📷 Mình bỏ ảnh ${vndText(first.amount)} vì bạn đã gõ số khác. Nếu là khoản riêng thì gõ "${first.type} ${shortAmount(first.amount)}".`,
+      `📷 I dropped the ${vndText(first.amount)} photo because you typed another amount. If it is a separate entry, type "${first.type} ${shortAmount(first.amount)}".`));
   }
 
   // 0b) Un trimestre scritto senza "khai", e il mestiere.
   const quarterTotal = pendingKhai.take(uid);
   if (quarterTotal) {
-    if (yes) return onKhai(uid, quarterTotal.text, quarterTotal.list, lang);
+    const t = quarterTotal.total;
+    if (yes) return onKhai(uid, quarterTotal.text, [t], lang);
     if (no || (wrong && !fix.amount)) { await sendText(uid, L(lang, "Ok, mình không ghi.", "OK, nothing recorded.")); return; }
-    if (wrong) return askQuarter(uid, lang, { ...quarterTotal.total, [quarterTotal.total.revenue === null ? "expenses" : "revenue"]: fix.amount });
+    if (wrong) {
+      const side = fix.type || fix.side || (t.revenue === null ? "chi" : "thu"), both = t.revenue !== null && t.hasChi;
+      // un lato solo, e la correzione nomina l'altro: lo sostituisce
+      return askQuarter(uid, lang, side === "chi" ? { ...t, revenue: both ? t.revenue : null, expenses: fix.amount, hasChi: true }
+        : { ...t, revenue: fix.amount, expenses: both ? t.expenses : 0, hasChi: both });
+    }
+    const next = total ? [total] : parseKhaiList(rawText);        // lo stesso trimestre riscritto non è un'altra cosa
+    if (!next?.some?.((k) => k.q === t.q && khaiYear(k, now) === t.year)) await sendText(uid, khaiNotSaved(lang, quarterTotal));
   }
   const trade = pendingTrade.take(uid), named = /^(?:doi )?nganh(?: nghe)?(?: ([1-3]))?$/.exec(n);
+  const left = named && pendingMoney.take(uid);
+  if (left) await sendText(uid, notSaved(lang, left));
   if (named && !named[1]) { ask(uid, pendingTrade, {}); await sendText(uid, tradeQuestion(lang)); return; }
   if (named || (trade && /^[1-3]$/.test(n))) return setTrade(uid, lang, Number(named?.[1] || n), trade?.period);
 
@@ -806,8 +829,11 @@ async function answerText(uid, rawText) {
       if (done) return onMoney(uid, lang, done);
     }
     // Il messaggio è un'altra cosa: ciò che si chiedeva non è nel libro, e si dice.
-    const m = parseMoneyCommand(rawText, { today: todayVN() });
-    if (matchCommand(rawText) || parsePeriod(rawText, quarterOf(now)) || (m && m.amount !== partial.amount)) await sendText(uid, notSaved(lang, partial));
+    // Riscrivere per intero ciò che si chiedeva ("thu", poi "thu 500k") invece no.
+    const m = parseMoneyCommand(rawText, { today: todayVN() }), said = m && (m.entries || [m]).map((x) => x.amount);
+    const dropped = said && (partial.list ? partial.list.some((x) => !said.includes(x.amount))
+      : partial.amount && ![partial.amount, ...(partial.options || [])].some((x) => said.includes(x)));
+    if (matchCommand(rawText) || parsePeriod(rawText, quarterOf(now)) || parseKhaiList(rawText) || dropped) await sendText(uid, notSaved(lang, partial));
   }
 
   // 1) Codice di collegamento valido? PRIMA di tutto il resto, fuzzy compreso.
@@ -912,30 +938,36 @@ async function answerText(uid, rawText) {
   }
   await sendText(uid, entries.length ? menuText({ linked: !!findAccountByZaloId(uid), lang }) : emptyBookText(uid, lang));
 }
-// Un importo chiesto e mai confermato non sparisce in silenzio.
+// Un importo chiesto e mai confermato non sparisce in silenzio. "thu 2" non ha
+// ancora un importo: "2đ" non l'ha scritto nessuno.
+const shortAmount = (n) => (n % 1000 ? n : n / 1000 + "k");
 function notSaved(lang, m) {
-  if (!m.amount) return L(lang, "Khoản lúc nãy mình chưa ghi. Muốn ghi thì bạn gõ lại nhé.", "The earlier entry is not recorded. Type it again to record it.");
-  const v = m.amount % 1000 ? m.amount : m.amount / 1000 + "k", how = (m.type ? [m.type] : ["thu", "chi"]).map((t) => `"${t} ${v}"`);
+  if (!m.amount || m.needsUnit) return L(lang, "Khoản lúc nãy mình chưa ghi. Muốn ghi thì bạn gõ lại nhé.", "The earlier entry is not recorded. Type it again to record it.");
+  const how = (m.type ? [m.type] : ["thu", "chi"]).map((t) => `"${t} ${shortAmount(m.amount)}"`);
   return L(lang, `Khoản ${vndText(m.amount)} lúc nãy mình chưa ghi. Muốn ghi thì gõ ${how.join(" hoặc ")}.`, `The ${vndText(m.amount)} from before is not recorded. To record it, type ${how.join(" or ")}.`);
 }
 
+// Si propone di riscriverlo come totale: "khai" si sommerebbe al libro.
+const khaiNotSaved = (lang, { total: t, text }) => L(lang, `Số của cả quý ${t.q}/${t.year} lúc nãy mình chưa ghi. Muốn ghi thì gõ "${text}".`,
+  `The Q${t.q}/${t.year} total from before is not recorded. To record it, type "${text}".`);
+
 // "quý 4 thu 240tr" è il TOTALE del trimestre: ciò che il libro ha già si
-// toglie, sommarlo raddoppiava i ricavi. Si propone solo la differenza.
-async function askQuarter(uid, lang, k) {
+// toglie, sommarlo raddoppiava i ricavi. Si propone solo la differenza, e la si
+// ricalcola quando si scrive (onKhai): nel frattempo il libro può cambiare.
+function quarterSides(uid, lang, k) {
   const book = books[zaloBookUid(uid)] || { entries: [] }, was = openingOf(book, k.year)[k.q];
   const live = totals(book.entries.filter((e) => e.provenance !== "declared"), { year: k.year, q: k.q });
   const name = L(lang, `quý ${k.q}/${k.year}`, `Q${k.q}/${k.year}`);
   const sides = [["revenue", "thu", "in", k.revenue !== null], ["expenses", "chi", "out", k.hasChi]].filter((x) => x[3])
     .map(([key, vi, en]) => ({ key, cmd: vi, word: L(lang, vi, en), said: k[key], live: live[key], add: k[key] - live[key], now: live[key] + (was?.[key] || 0) }));
   const line = (key, list = sides) => list.map((x) => `${x.word} ${vndText(x[key])}`).join(", ");
-  const todo = sides.filter((x) => x.add >= 0 && x.said !== x.now);
-  if (!todo.length) {
-    await sendText(uid, L(lang, `Mình chưa ghi gì thêm: sổ ${name} đã có ${line("now")}.`, `Nothing added: the ${name} book already has ${line("now")}.`));
-    return;
-  }
-  const by = Object.fromEntries(todo.map((x) => [x.key, x.add])), some = todo.some((x) => x.live);
-  ask(uid, pendingKhai, { total: k, list: [{ q: k.q, year: k.year, revenue: by.revenue ?? null, expenses: by.expenses || 0, hasChi: by.expenses !== undefined }],
-    text: `khai quý ${k.q}/${k.year} ${todo.map((x) => `${x.cmd} ${x.add}`).join(" ")}` });
+  return { name, sides, line, todo: sides.filter((x) => x.add >= 0 && x.said !== x.now),
+    full: L(lang, `Mình chưa ghi gì thêm: sổ ${name} đã có ${line("now")}.`, `Nothing added: the ${name} book already has ${line("now")}.`) };
+}
+async function askQuarter(uid, lang, k) {
+  const { name, sides, line, todo, full } = quarterSides(uid, lang, k), some = sides.some((x) => x.live);
+  if (!todo.length) { await sendText(uid, full); return; }
+  ask(uid, pendingKhai, { total: { ...k, whole: true }, text: `quý ${k.q}/${k.year} ${sides.map((x) => `${x.cmd} ${vndText(x.said)}`).join(" ")}` });
   await sendText(uid, L(lang, `Đây là tổng cả ${name}: ${line("said")}?\n`, `Is this the total for ${name}: ${line("said")}?\n`) + (some
     ? L(lang, `Trong sổ đã có ${line("live")}. Đúng thì trả lời 1, mình ghi thêm ${line("add", todo)} là số tự khai.`, `The book already has ${line("live")}. Reply 1 and I'll add ${line("add", todo)} as self-declared.`)
     : L(lang, "Đúng thì trả lời 1, mình ghi là số tự khai của quý đó.", "Reply 1 and I'll record it as that quarter's self-declared figure.")));
@@ -1077,7 +1109,15 @@ async function onKhai(uid, rawText, ks, lang) {
       `Gõ lại cùng một quý thì số mới thay số cũ. Quý đang có khoản trong sổ thì chỉ khai phần chưa ghi. Số tự khai được ghi riêng (chưa có chứng từ).`);
     return;
   }
-  if (!termsAccepted(books[zaloBookUid(uid)])) return holdForTerms(uid, lang, [{ khai: rawText }]);
+  if (!termsAccepted(books[zaloBookUid(uid)])) return holdForTerms(uid, lang, [{ khai: rawText, ks }]);
+  let kept = "";
+  if (ks[0].whole) {                              // totale del trimestre: si scrive solo ciò che manca al libro
+    const { q, year } = ks[0], { sides, line, todo, full } = quarterSides(uid, lang, ks[0]), more = sides.filter((x) => x.add < 0);
+    if (!todo.length) { await sendText(uid, full); return; }
+    const by = Object.fromEntries(todo.map((x) => [x.key, x.add]));
+    ks = [{ q, year, revenue: by.revenue ?? null, expenses: by.expenses || 0, hasChi: by.expenses !== undefined }];
+    if (more.length) kept = L(lang, `\nTrong sổ đã có ${line("live", more)}, nhiều hơn số bạn gõ: mình giữ nguyên.`, `\nThe book already has ${line("live", more)}, more than you typed: I left it as it is.`);
+  }
   const list = ks.map((k) => ({ ...k, year: khaiYear(k, now) }));
   const wrong = list.find((k) => ![1, 2, 3, 4].includes(k.q) || k.year < FIRST_TAX_YEAR || k.year > cur.year || (k.year === cur.year && k.q > cur.q));
   if (wrong) {
@@ -1099,9 +1139,9 @@ async function onKhai(uid, rawText, ks, lang) {
       const r = applyOpening(b, { year: k.year, quarters: { [k.q]: { revenue, expenses } } }, todayVN(now));
       if (r.error || r.skipped?.length) throw new RefuseMutation(r);
       const said = openingOf(b, k.year)[k.q];
-      const sum = totals(b.entries, { year: k.year, q: k.q }).revenue, extra = said && sum - said.revenue;
-      return `Quý ${k.q}/${k.year}: ` + (said ? [revenue !== "" ? `thu ${vndText(said.revenue)}` : "", said.expenses ? `chi ${vndText(said.expenses)}` : ""].filter(Boolean).join(", ") : "đã xoá số tự khai") +
-        (extra && said.revenue ? ` (cộng với ${vndText(extra)} đã ghi trong sổ, cả quý là ${vndText(sum)})` : "");
+      const sum = totals(b.entries, { year: k.year, q: k.q });
+      const part = (word, key) => `${word} ${vndText(said[key])}` + (said[key] && sum[key] !== said[key] ? ` (cộng với ${vndText(sum[key] - said[key])} đã ghi trong sổ, cả quý là ${vndText(sum[key])})` : "");
+      return `Quý ${k.q}/${k.year}: ` + (said ? [revenue !== "" ? part("thu", "revenue") : "", said.expenses ? part("chi", "expenses") : ""].filter(Boolean).join(", ") : "đã xoá số tự khai");
     }));
   } catch (e) {
     if (!(e instanceof RefuseMutation)) throw e;
@@ -1111,7 +1151,7 @@ async function onKhai(uid, rawText, ks, lang) {
   if (!saved.ok) { await sendText(uid, saveFailText(lang)); return; }
   sheetsQueue.touch(bookUid);
   const st = taxStatus(yearPicture(getBook(bookUid).entries, { year: list.at(-1).year, now }));
-  await sendText(uid, `✅ Đã ghi số tự khai\n${saved.result.map((t) => "📥 " + t).join("\n")}\n\n${L(lang, st.vi, st.en)}`);
+  await sendText(uid, `✅ Đã ghi số tự khai\n${saved.result.map((t) => "📥 " + t).join("\n")}${kept}\n\n${L(lang, st.vi, st.en)}`);
 }
 
 // Collega lo zaloId a un account web e fonde il libro.

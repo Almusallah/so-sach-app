@@ -181,6 +181,15 @@ describe("5 gennaio 2027", () => {
     assert.match(await b.say("g", "quý 1/2027"), /Quý 1\/2027[\s\S]*9\.000\.000đ/);
   });
 
+  test("in attesa dei termini il totale di un trimestre comprende ciò che già aspettava", async () => {
+    for (const t of ["thu 100tr ngày 28/12", "quý 4 thu 240tr", "1", "khai quý 1 thu 250tr quý 2 thu 250tr quý 3 thu 250tr"]) await b.say("held", t);
+    const r = await b.say("held", "đồng ý");
+    assert.match(r, /Quý 4\/2026: thu 140\.000\.000đ \(cộng với 100\.000\.000đ đã ghi trong sổ, cả quý là 240\.000\.000đ\)/);
+    assert.match(r, /không phải nộp thuế, không phải nộp tờ khai quý/);
+    assert.ok(!/trên 1 tỷ: phải khai/.test(r), r);
+    assert.match(await b.say("held", "sổ"), /Sổ năm 2026[\s\S]*Thu: 990\.000\.000đ/);
+  });
+
   test("il sito mostra lo stesso anno e le stesse parole", async () => {
     const { token } = (await register(b, "0911000009")).body;
     for (const quarter of [1, 2, 3, 4]) await b.api("/api/opening", { method: "POST", token, body: { year: 2026, quarters: { [quarter]: { revenue: 115_000_000 } } } });
@@ -308,6 +317,18 @@ describe("revisione: consenso, domande e correzioni", () => {
     assert.match(await talk("w8", await linkCode(token)), /Đã kết nối[\s\S]*Đã ghi[\s\S]*500\.000đ/);
   });
 
+  test("un totale in attesa dei termini: spese, collegamento, voci già oltre il totale e voci scritte dopo", async () => {
+    assert.match(await talk("wt1", "chi 20tr hàng", "quý 4 thu 240tr chi 50tr", "1", "đồng ý"), /chi 30\.000\.000đ \(cộng với 20\.000\.000đ đã ghi trong sổ, cả quý là 50\.000\.000đ\)/);
+    assert.match(await talk("wt1", "sổ"), /Thu: 240\.000\.000đ\nChi: 50\.000\.000đ/);
+    await talk("wt2", "thu 100tr", "quý 4 thu 240tr", "1");
+    const { token } = (await register(b, "0911000039")).body;
+    await talk("wt2", await linkCode(token));
+    assert.equal((await b.api("/api/ledger", { token })).body.year.revenue, 240_000_000);
+    assert.match(await talk("wt3", "thu 300tr", "quý 4 thu 240tr", "1", "đồng ý"), /chưa ghi gì thêm: sổ quý 4\/2026 đã có thu 300\.000\.000đ/);
+    await talk("wt4", "quý 4 thu 240tr", "1", "thu 5tr", "đồng ý");
+    assert.match(await talk("wt4", "sổ"), /Thu: 245\.000\.000đ/, "una vendita scritta dopo il totale si aggiunge");
+  });
+
   test("web: le prove anonime non raddoppiano i saldi, il link usato non torna buono", async () => {
     const { version } = (await b.api("/api/config")).body.terms, q = "?uid=wchat9", opening = { year: 2026, quarters: { 1: { revenue: 200_000_000 } } };
     const { token } = (await register(b, "0911000034")).body;
@@ -432,6 +453,75 @@ describe("revisione: consenso, domande e correzioni", () => {
     assert.match(await talk("lost", "200k", receipt(90_000)), /200\.000đ lúc nãy mình chưa ghi[\s\S]*90\.000đ/);
     await talk("lost", "sửa", "thu 500k");
     assert.match(await talk("lost", "khoản mới"), /Đã ghi[\s\S]*THU 500\.000đ/);
+  });
+
+  test("la correzione di un totale tocca il lato che nomina", async () => {
+    await b.agree("side");
+    for (const t of ["nhầm, chi 100tr", "sửa chi thành 100tr", "sửa chi phí thành 100tr"])
+      assert.match(await talk("side", "quý 2 thu 300tr chi 90tr", t), /thu 300\.000\.000đ, chi 100\.000\.000đ\?/, t);
+    assert.match(await talk("side", "nhầm, 310tr"), /thu 310\.000\.000đ, chi 100\.000\.000đ\?/, "senza lato vale il thu");
+    assert.match(await talk("side", "quý 2 thu 300tr", "nhầm, chi 300tr"), /quý 2\/2026: chi 300\.000\.000đ\?/, "un lato solo: si sostituisce");
+    assert.match(await talk("side", "quý 2 chi 90tr", "nhầm, thu 90tr"), /quý 2\/2026: thu 90\.000\.000đ\?/);
+    assert.match(await talk("side", "1"), /Quý 2\/2026: thu 90\.000\.000đ\n/);
+  });
+
+  test("chi riscrive per intero ciò che il bot chiedeva non si sente dire «chưa ghi»", async () => {
+    await b.agree("again");
+    for (const [ask, full] of [["thu", "thu 500k"], ["chi", "chi 200k rau"], ["bán hàng", "bán hàng 500k"], ["thu 2", "thu 2tr"], ["thu 500", "thu 500k"], ["chi 5 xị", "chi 50k"], ["tju 500k", "thu 500k"], ["chi", receipt(90_000)]]) {
+      const r = await talk("again", ask, full);
+      assert.match(r, /^✅ Đã ghi/, ask); assert.ok(!/chưa ghi/.test(r), r);
+    }
+    const r = await talk("again", "thu 2", "chi 5tr");
+    assert.match(r, /lúc nãy mình chưa ghi[\s\S]*Đã ghi/, "un'altra voce invece sì"); assert.ok(!/ 2đ/.test(r), r);
+    assert.match(await talk("again", "tju 500k", "chi 9k"), /lúc nãy mình chưa ghi/);
+  });
+
+  test("la foto scartata si riscrive a mano senza perdere la seguente, e chi ne chiude un'altra lo legge", async () => {
+    for (const [uid, no] of [["re3", "3"], ["re2", "2"]]) {
+      await b.agree(uid); await talk(uid, receipt(150_000, 0.4), receipt(250_000, 0.4), no);
+      assert.match(await talk(uid, "chi 180k"), /CHI 180\.000đ[\s\S]*chưa chắc[\s\S]*250\.000đ/, no);
+      await talk(uid, "1");
+      assert.match(await talk(uid, "sổ"), /Chi: 430\.000đ/);
+    }
+    await b.agree("rent"); await talk("rent", receipt(150_000, 0.4), receipt(250_000, 0.4));
+    assert.match(await talk("rent", "chi 2tr tiền nhà"), /bỏ ảnh 150\.000đ[\s\S]*"chi 150k"[\s\S]*Đã ghi/);
+    assert.match(await talk("rent", "chi 3tr tiền điện"), /bỏ ảnh 250\.000đ[\s\S]*"chi 250k"[\s\S]*Đã ghi/);
+    assert.match(await talk("rent", receipt(350_000, 0.4), "chi 500k có phải đóng thuế không?"), /chưa chắc[\s\S]*350\.000đ/, "una domanda non chiude la foto");
+  });
+
+  test("una vendita letta come spesa: riscritta con lo stesso importo, la foto è chiusa", async () => {
+    await b.agree("flip");
+    const r = await talk("flip", receipt(500_000, 0.4), "thu 500k");
+    assert.match(r, /THU 500\.000đ/); assert.ok(!/ảnh/.test(r), r);
+    await talk("flip", "1");
+    assert.match(await talk("flip", "sổ"), /Thu: 500\.000đ\nChi: 0đ/);
+  });
+
+  test("un totale più basso del libro: si dice ciò che resta com'è", async () => {
+    await b.agree("low"); await talk("low", "thu 220tr hôm qua");
+    assert.match(await talk("low", "quý 4 thu 200tr chi 50tr"), /Trong sổ đã có thu 220\.000\.000đ, chi 0đ\. Đúng thì trả lời 1, mình ghi thêm chi 50\.000\.000đ là/);
+    assert.match(await talk("low", "1"), /Quý 4\/2026: chi 50\.000\.000đ\nTrong sổ đã có thu 220\.000\.000đ, nhiều hơn số bạn gõ: mình giữ nguyên/);
+    assert.match(await talk("low", "sổ"), /Thu: 220\.000\.000đ\nChi: 50\.000\.000đ/);
+    await b.agree("low2"); await talk("low2", "chi 5tr");
+    assert.match(await talk("low2", "quý 4 thu 100tr chi 3tr"), /Trong sổ đã có thu 0đ, chi 5\.000\.000đ[\s\S]*ghi thêm thu 100\.000\.000đ là/);
+  });
+
+  test("anche il totale di un trimestre, se non confermato, non sparisce in silenzio", async () => {
+    await b.agree("lostq"); await talk("lostq", "thu 5tr hôm qua");
+    const gone = /cả quý 1\/2026 lúc nãy mình chưa ghi[\s\S]*"quý 1\/2026 thu 200\.000\.000đ"/;
+    for (const next of ["quý 2 thu 210tr", "chi 200k rau", "sổ", "ngành", receipt(90_000)])
+      assert.match(await talk("lostq", "quý 1 thu 200tr", next), gone, String(next));
+    for (const same of ["quý 1 thu 210tr", "khai quý 1 thu 210tr"]) assert.ok(!/chưa ghi/.test(await talk("lostq", "quý 1 thu 200tr", same)), same);
+    // la frase proposta, ricopiata, resta un totale e non si somma
+    const text = /gõ "(quý 4[^"]+)"/.exec(await talk("lostq", "quý 4 thu 200tr", "sổ"))[1];
+    assert.match(await talk("lostq", text, "1"), /cả quý là 200\.000\.000đ/);
+    assert.match(await talk("lostq", "sửa", "thu 500k", receipt(80_000)), /500\.000đ lúc nãy mình chưa ghi/);
+    for (const next of ["ngành", "khai quý 1 thu 10tr"]) assert.match(await talk("lostq", "200k", next), /200\.000đ lúc nãy mình chưa ghi/, next);
+  });
+
+  test("lasciando la fila di foto si dice quali non sono nel libro", async () => {
+    await b.agree("line"); await talk("line", ...[150_000, 250_000, 350_000].map((n) => receipt(n, 0.4)));
+    assert.match(await talk("line", "thu 500k", "thu 300k", "thu 200k"), /chưa ghi: 150\.000đ, 250\.000đ, 350\.000đ\./);
   });
 
   test("spese che cominciano con sửa o khai, e i pomodori", async () => {

@@ -256,7 +256,7 @@ export function totalOf(raw) {
 }
 
 // "sửa thành 500k", "sửa thu 500k thành 600k", "xoá khoản 1tr", "nhầm rồi".
-//   { amount, type?, old? }  il numero giusto (old = la voce da correggere)
+//   { amount, type?, old?, side? }  il numero giusto (old = la voce da correggere)
 //   { old? , del: true }     via una voce, l'ultima o quella di quell'importo
 //   { unclear: true }        vuole correggere, ma non si legge come
 // "sửa xe 200k" è una riparazione: null.
@@ -289,7 +289,9 @@ export function parseCorrection(raw) {
   const cut = /^(.*?)\s*(?:(?:^|\s)(?:thành|thanh|sang)\s|->|→|=>)\s*(.+)$/i.exec(rest);
   if (cut) {
     const now = read(cut[2]), old = amountInside(cut[1]);
-    return now ? { ...now, ...(old ? { old } : {}) } : { unclear: true };
+    // "sửa chi thành 100tr": il lato è prima di "thành". Conta solo per un totale (server.js).
+    const side = /^(?:(doanh thu|thu|bán|ban)|(chi phí|chi phi|chi|mua))(?: hàng| hang)?$/i.exec(cut[1].replace(FIX_FILLER, "").trim());
+    return now ? { ...now, ...(old ? { old } : {}), ...(side ? { side: side[1] ? "thu" : "chi" } : {}) } : { unclear: true };
   }
   if (bare) return m[3] ? { del: true } : null;
   return read(rest) || (/^(lại|lai)\s/i.test(rest) || m[3] && /\d/.test(rest) ? { unclear: true } : null);
