@@ -76,8 +76,7 @@ h1, h2, h3 { letter-spacing: -.01em; }
 .btn.block { width: 100%; padding: 13px; }
 
 /* ---- Coppia CTA unica (scheletro meInvoice) --------------------------------
-   UNA sola coppia, timbrata identica dopo hero / #how / #ways / prima del
-   footer. Primario: gradiente giada, testo bianco. Secondario: bianco con
+   UNA sola coppia, timbrata identica dopo hero / #how / #ways. Primario: gradiente giada, testo bianco. Secondario: bianco con
    hairline giada e "→" nel testo HTML (Be Vietnam Pro copre U+2192 — mai
    la freccia in content: CSS, dove il fallback la perde). */
 .cta-row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
@@ -94,9 +93,10 @@ h1, h2, h3 { letter-spacing: -.01em; }
    link e alla parola-gradiente dell'H1. La carta crema fa da firma. */
 .hero { position: relative; background: radial-gradient(900px 460px at 88% -10%, rgba(212,160,23,.10), transparent 55%), var(--carta); color: var(--testo); overflow: hidden; }
 .hero-inner { position: relative; max-width: 1100px; margin: 0 auto; padding: 64px 20px 72px; display: grid; grid-template-columns: 1.05fr .95fr; gap: 42px; align-items: center; }
-/* Chip decreto: pastiglia rosso-wash sopra l'H1, come il chip di conformità
-   di meInvoice. Cita il decreto CORRENTE (254/2026/NĐ-CP). */
-.decree-chip { display: inline-block; font-size: 12.5px; font-weight: 700; color: var(--rosso-scuro); margin-bottom: 16px; background: var(--rosso-wash); border: 1px solid rgba(192,69,59,.28); padding: 7px 14px; border-radius: 999px; }
+/* Avviso "bản thử nghiệm, miễn phí": prima cosa sopra l'H1. Oro-wash e corpo
+   leggibile perché è un'avvertenza, non un bollino. */
+.trial-note { display: inline-block; font-size: 13.5px; line-height: 1.5; color: var(--testo); margin-bottom: 18px; background: var(--oro-wash); border: 1px solid rgba(212,160,23,.38); padding: 9px 13px; border-radius: var(--r-sm); }
+.trial-note b { color: var(--oro-scuro); }
 .hero h1 { font-size: clamp(34px, 4.6vw, 52px); line-height: 1.12; margin: 0 0 16px; font-weight: 800; color: var(--giada-ink); }
 /* Parola-gradiente: la sola giada concessa al titolo. */
 .hero-grad { background: linear-gradient(68deg, var(--giada-scuro), var(--giada)); -webkit-background-clip: text; background-clip: text; color: transparent; }
@@ -153,9 +153,6 @@ section { margin-top: 80px; }
 
 /* ---- Ba cách ghi doanh thu ------------------------------------------------ */
 .ways-wrap { display: grid; grid-template-columns: 1.05fr .95fr; gap: 30px; align-items: center; }
-.ways-art { margin: 0; }
-.ways-art img { width: 100%; height: auto; display: block; border-radius: var(--r); background: var(--carta2); box-shadow: var(--ombra); }
-.ways-art figcaption { margin-top: 10px; font-size: 13px; color: var(--grigio); font-style: italic; text-align: center; }
 .ways-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; counter-reset: w; }
 .way { display: flex; gap: 14px; background: var(--bianco); border: 1px solid var(--bordo); border-radius: var(--r); padding: 16px 18px; box-shadow: var(--ombra); transition: transform .18s, box-shadow .18s; }
 .way:hover { transform: translateY(-2px); box-shadow: var(--ombra-md); }
@@ -163,34 +160,8 @@ section { margin-top: 80px; }
 .way h3 { margin: 0 0 5px; font-size: 16.5px; }
 .way p { margin: 0 0 8px; font-size: 16px; color: var(--grigio); line-height: 1.6; }
 .way p b { color: var(--giada-scuro); background: var(--giada-wash); padding: 1px 6px; border-radius: 6px; font-weight: 700; }
-.way-tag { font-size: 11px; font-weight: 800; letter-spacing: .04em; padding: 3px 9px; border-radius: 999px; display: inline-block; }
-.way-tag.ok { background: var(--giada-wash); color: var(--giada-scuro); }
-.way-tag.soon { background: var(--oro-wash); color: var(--oro-scuro); }
 .ways-note { margin: 22px 0 0; padding: 14px 18px; background: var(--carta2); border-radius: var(--r); font-size: 16px; color: var(--testo); line-height: 1.65; }
 @media (max-width: 860px) { .ways-wrap { grid-template-columns: 1fr; gap: 22px; } }
-
-/* ---- Prova (ordine meInvoice, numeri nostri) ------------------------------
-   Contatore lista d'attesa → UNO screenshot vero in cornice-dispositivo con
-   chip d'annotazione bianche → riga di conformità. Niente FAQ: non esiste. */
-.proof-count { font-size: 15px; font-weight: 600; color: var(--testo); margin-bottom: 26px; }
-.proof-count b { color: var(--giada-scuro); font-size: 22px; font-weight: 800; }
-.proof-count:empty { display: none; }
-.shot-frame { position: relative; max-width: 440px; margin: 0 auto; background: var(--bianco); border: 1px solid var(--bordo); border-radius: var(--r-lg); padding: 10px; box-shadow: var(--ombra-lg); }
-.shot-frame img { display: block; width: 100%; height: auto; border-radius: var(--r-md); }
-/* Chip d'annotazione: bianche, raggio 12, galleggiano sui bordi dello shot. */
-.shot-chip { position: absolute; background: var(--bianco); border: 1px solid var(--bordo); border-radius: var(--r-sm); padding: 8px 13px; font-size: 12.5px; font-weight: 700; color: var(--giada-ink); box-shadow: var(--ombra-md); white-space: nowrap; }
-.shot-chip.pos-a { top: 13%; left: -12%; }
-.shot-chip.pos-b { top: 46%; right: -14%; }
-/* La chip d'avviso è l'unico accento oro concesso alla prova. */
-.shot-chip.warn { border: 1.5px solid var(--oro); color: var(--oro-scuro); background: var(--oro-wash); bottom: 12%; left: -9%; }
-.proof-legal { margin: 30px auto 0; max-width: 640px; text-align: center; font-size: 13px; color: var(--grigio); line-height: 1.65; }
-.proof-legal b { color: var(--testo); }
-@media (max-width: 700px) {
-  /* Su mobile le chip rientrano nella cornice: fuori taglierebbero il viewport. */
-  .shot-chip.pos-a { left: -6px; }
-  .shot-chip.pos-b { right: -6px; }
-  .shot-chip.warn { left: -6px; }
-}
 
 /* ---- App ----
    minmax(0,1fr) + min-width:0 sui figli: i figli di grid hanno min-width:auto
@@ -275,7 +246,8 @@ section { margin-top: 80px; }
 
 .tax-box { background: linear-gradient(160deg, var(--giada-wash2), var(--giada-wash)); border: 1px solid rgba(11,110,79,.18); border-radius: 13px; padding: 13px 15px; font-size: 16px; margin-bottom: 14px; line-height: 1.6; }
 .tax-box b { color: var(--giada-ink); }
-.tax-box .exempt { color: var(--giada); font-weight: 700; }
+.tax-box.info { background: var(--carta2); border-color: var(--bordo); }
+.tax-box.warn { background: var(--oro-wash); border-color: rgba(212,160,23,.38); }
 
 .ledger { overflow-x: auto; }
 .ledger table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
@@ -313,6 +285,7 @@ section { margin-top: 80px; }
 .ag-stats > div { border: 1px solid var(--bordo); border-radius: 12px; padding: 11px 8px; text-align: center; background: linear-gradient(180deg, var(--bianco), var(--carta)); }
 .ag-stats b { display: block; font-size: clamp(13px, 1.3vw, 17px); font-weight: 800; color: var(--giada-ink); white-space: nowrap; }
 .ag-stats span { font-size: 10.5px; color: var(--grigio); font-weight: 600; line-height: 1.3; display: block; margin-top: 2px; }
+.ag-stats.five { grid-template-columns: repeat(5, 1fr); }
 .ag-stats em { font-style: normal; color: var(--giada); font-weight: 700; }
 
 .ag-credit { border: 1px solid rgba(11,110,79,.18); border-radius: 14px; padding: 13px 15px; margin-bottom: 14px;
@@ -337,10 +310,9 @@ section { margin-top: 80px; }
 .gr.gA { color: var(--voto-a); } .gr.gB { color: var(--voto-b-scuro); }
 .gr.gC { color: var(--oro-scuro); } .gr.gD { color: var(--voto-d); }
 .ledger .ex { color: var(--giada); font-weight: 700; font-size: 12px; }
-.wl-count { margin-top: 10px; font-size: 12.5px; font-weight: 700; color: var(--zalo-ink); }
 
-@media (max-width: 860px) { .ag-stats { grid-template-columns: repeat(3, 1fr); } }
-@media (max-width: 480px) { .ag-stats { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 860px) { .ag-stats, .ag-stats.five { grid-template-columns: repeat(3, 1fr); } }
+@media (max-width: 480px) { .ag-stats, .ag-stats.five { grid-template-columns: repeat(2, 1fr); } }
 
 /* ---- Zalo banner ---- */
 .zalo-banner { background: linear-gradient(120deg, var(--blu-wash), rgba(0,104,255,.13)); border: 1px solid rgba(0,104,255,.22); border-radius: var(--r-lg); padding: 40px 48px; display: grid; grid-template-columns: 1fr auto; gap: 22px; align-items: center; }
@@ -364,8 +336,8 @@ footer a { color: var(--giada); font-weight: 600; }
 .field label { display: block; font-size: 11.5px; font-weight: 700; margin-bottom: 4px; color: var(--grigio); text-transform: uppercase; letter-spacing: .04em; }
 .field input, .field select { width: 100%; padding: 10px 12px; border: 1.5px solid var(--bordo); border-radius: 10px; font-size: 15px; font-family: inherit; outline: none; background: var(--bianco); transition: border-color .15s, box-shadow .15s; }
 .field input:focus, .field select:focus { border-color: var(--giada); box-shadow: 0 0 0 3px rgba(11,110,79,.12); }
-.conf-note { font-size: 12px; color: var(--grigio); background: var(--carta2); border-radius: 9px; padding: 8px 11px; margin-bottom: 12px; }
-.toast { position: fixed; bottom: 22px; left: 50%; transform: translate(-50%, 80px); background: var(--giada-ink); color: var(--bianco); font-size: 14px; font-weight: 600; padding: 12px 22px; border-radius: 999px; box-shadow: var(--ombra-lg); opacity: 0; transition: all .3s; z-index: 70; pointer-events: none; max-width: 90vw; }
+.conf-note { font-size: 13px; line-height: 1.55; color: var(--grigio); background: var(--carta2); border-radius: 9px; padding: 8px 11px; margin-bottom: 12px; }
+.toast { position: fixed; bottom: 22px; left: 50%; transform: translate(-50%, 80px); background: var(--giada-ink); color: var(--bianco); font-size: 14px; font-weight: 600; padding: 12px 22px; border-radius: 999px; box-shadow: var(--ombra-lg); opacity: 0; transition: all .3s; z-index: 70; pointer-events: none; width: max-content; max-width: 90vw; }
 .toast.show { transform: translate(-50%, 0); opacity: 1; }
 
 /* ---- Striscia d'errore persistente ----------------------------------------
@@ -384,6 +356,7 @@ footer a { color: var(--giada); font-weight: 600; }
 .decl table { width: 100%; border-collapse: collapse; margin: 10px 0; }
 .decl td { padding: 8px 10px; border: 1px solid var(--bordo); font-size: 13.5px; }
 .decl td:first-child { color: var(--grigio); width: 55%; }
+.decl .cut { font-size: 12px; color: var(--grigio); }
 .decl .tot td { font-weight: 800; background: var(--giada-wash2); }
 .decl .disc { font-size: 11px; color: var(--grigio); margin-top: 10px; }
 
@@ -422,7 +395,7 @@ footer a { color: var(--giada); font-weight: 600; }
   .modal { box-shadow: none; max-width: none; animation: none; border-radius: 0; }
   /* I bottoni non hanno senso su carta e finivano stampati sotto il totale.
      .no-print copre i controlli del modal đại lý (select del trimestre). */
-  .modal .btn, .toast, #dClose, .no-print { display: none !important; }
+  .modal .btn, .modal-x, .toast, .no-print { display: none !important; }
   /* I browser non stampano gli sfondi: l'intestazione deve reggere in bianco.
      Inchiostro var(--testo): resta monocromatica anche a colori. */
   .modal-head { background: none !important; color: var(--testo); border-bottom: 2px solid var(--testo); }
@@ -430,12 +403,13 @@ footer a { color: var(--giada); font-weight: 600; }
 }
 
 /* ---- số dư đầu kỳ ---- */
-.op-table{width:100%;border-collapse:collapse;margin:12px 0}
+.op-table{width:100%;border-collapse:collapse;margin:12px 0;table-layout:fixed}
+.op-table th:first-child{width:25%}
 .op-table th{font-size:.78rem;color:var(--grigio);font-weight:700;text-align:left;padding:0 6px 6px}
-.op-table td{padding:4px 6px;vertical-align:middle}
-.op-table td:first-child{white-space:nowrap;font-size:.92rem}
+.op-table td{padding:4px 6px;vertical-align:top}
+.op-table td:first-child{white-space:nowrap;font-size:.92rem;padding-top:13px}
 .op-table input{width:100%;padding:8px 10px;border:1px solid var(--bordo);border-radius:10px;font:inherit;text-align:right}
-.op-table .muted{color:var(--grigio);font-weight:400;font-size:.8rem}
+.op-table .muted{display:block;white-space:normal;line-height:1.3;color:var(--grigio);font-weight:400;font-size:.8rem}
 
 /* ---- bảng đại lý thuế: chip di stato per cliente ----
    💬 Zalo / 📊 Sheets: spenta (grigia) di default, piena quando il canale è
@@ -484,7 +458,57 @@ footer a { color: var(--giada); font-weight: 600; }
 .gs-steps li{margin-bottom:4px}
 .gs-code{background:var(--giada-ink);color:var(--carta);border-radius:10px;padding:12px 14px;font-size:10.5px;line-height:1.55;overflow:auto;max-height:240px;white-space:pre;margin:0 0 10px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 @media(max-width:560px){.plans{grid-template-columns:1fr}
+  [id="acctArea"]{min-width:0}
+  .topbar .pill{display:none}
+  [id="meBtn"]{max-width:150px;display:inline-block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .pill{max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
+
+/* ---- Zalo: codice QR ------------------------------------------------------
+   Serve a chi legge su un computer; sul telefono il bottone basta. */
+.zalo-qr { display: none; }
+.zalo-go { display: grid; justify-items: start; gap: 14px; }
+@media (min-width: 861px) {
+  .zalo-qr { display: flex; align-items: center; gap: 16px; margin: 0 0 22px; max-width: 400px; font-size: 13px; line-height: 1.55; color: var(--grigio); }
+  .zalo-qr img { flex: 0 0 112px; border: 1px solid var(--bordo); border-radius: var(--r-sm); background: var(--bianco); }
+  .zalo-banner .zalo-qr { margin: 0; max-width: 300px; }
+  .modal .zalo-qr, .claim-zalo .zalo-qr { margin: 16px 0; }
+}
+.foot-links { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.page-h { font-size: clamp(27px, 3.4vw, 40px); line-height: 1.2; margin: 0 0 14px; color: var(--giada-ink); }
+.agency-panel { margin-top: 26px; }
+
+/* ---- Dialoghi: chiusura, bottoni in riga, consenso, azioni pericolose ----- */
+.modal:focus { outline: none; }
+.modal-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; overflow-wrap: anywhere; }
+.modal-x { flex: 0 0 auto; border: none; background: none; color: inherit; font-size: 15px; line-height: 1; padding: 8px; margin: -5px -8px -5px 0; border-radius: 8px; }
+.modal-x:hover { background: rgba(255,255,255,.16); }
+.modal-text { margin: 0 0 14px; font-size: 14.5px; line-height: 1.6; }
+.modal .disc { font-size: 12px; color: var(--grigio); line-height: 1.55; margin: 12px 0; }
+/* I termini scattano mentre un altro dialogo è aperto: stanno un livello sopra. */
+.terms-bg { z-index: 65; }
+.btn-row { display: flex; gap: 9px; margin-top: 14px; }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
+.btn.danger { background: var(--rosso); color: var(--bianco); }
+.btn.danger:hover { background: var(--rosso-scuro); }
+.link-danger { display: block; margin: 18px auto 0; border: none; background: none; color: var(--rosso-scuro); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; padding: 8px; }
+.danger-note { font-size: 14px; line-height: 1.6; background: var(--rosso-wash); color: var(--rosso-scuro); border-radius: var(--r-sm); padding: 11px 13px; margin-bottom: 14px; }
+.terms-sum { font-size: 13.5px; line-height: 1.6; color: var(--testo); }
+.terms-sum a { color: var(--giada); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+.check { display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 600; padding: 8px 0; cursor: pointer; }
+.check input { flex: 0 0 22px; width: 22px; height: 22px; margin: 0; accent-color: var(--giada); }
+.link-code { font-size: 2.1rem; font-weight: 800; letter-spacing: 6px; text-align: center; margin: 16px 0; color: var(--giada-ink); font-family: ui-monospace, Menlo, monospace; }
+.acct-row { margin-top: 14px; display: grid; gap: 8px; }
+.acct-row label, .acct-row .conf-note { margin-bottom: 0; }
+.input-go { display: flex; gap: 8px; }
+.input-go input { flex: 1; min-width: 0; }
+
+/* ---- Importo capito, sotto il campo ---- */
+.amt-hint { font-size: 12.5px; line-height: 1.45; color: var(--grigio); margin-top: 4px; }
+.manual .amt-hint { margin-top: -4px; min-height: 1.45em; }
+.amt-hint.ok { font-size: 15px; font-weight: 700; color: var(--giada); font-variant-numeric: tabular-nums; }
+.amt-hint.bad { color: var(--rosso-scuro); font-weight: 600; }
+.op-table .amt-hint { text-align: right; }
+.op-table .amt-hint.ok { font-size: 12px; }
 
 /* Professional web presentation — September 2026.
    Keep the green brand and existing layout; use quiet surfaces and line icons. */
@@ -524,12 +548,11 @@ footer a { color: var(--giada); font-weight: 600; }
   .hero h1 { font-size: clamp(38px,4.4vw,62px); font-weight: 600; letter-spacing: -.055em; line-height: 1.13; margin-bottom: 24px; }
   .hero-grad { background: none; color: var(--giada); }
   .hero p { line-height: 1.75; font-size: 16px; max-width: 520px; margin-bottom: 30px; }
-  .decree-chip { background: var(--giada-wash2); border: 1px solid var(--bordo); color: var(--giada-scuro); border-radius: 5px; font-size: 11px; font-weight: 500; padding: 7px 10px; margin-bottom: 24px; }
   .hero-trust { gap: 10px 20px; margin-top: 24px; max-width: 490px; }
   .hero-trust span { display: inline-flex; align-items: center; gap: 7px; border: 0; background: none; padding: 0; box-shadow: none; border-radius: 0; color: var(--grigio); font-size: 11px; }
   .hero-trust span::before { content: ''; width: 14px; height: 14px; flex: 0 0 14px; background: var(--giada); mask: var(--trust-icon) center/contain no-repeat; }
   [data-i18n="trust1"] { --trust-icon: url('/icons/message-circle.svg'); }
-  [data-i18n="trust2"] { --trust-icon: url('/icons/bell.svg'); }
+  [data-i18n="trust2"] { --trust-icon: url('/icons/book-open.svg'); }
   [data-i18n="trust3"] { --trust-icon: url('/icons/file-text.svg'); }
   .hero-chat { max-width: 460px; border-radius: 12px; border: 1px solid var(--bordo); box-shadow: var(--ombra-lg); animation: none; }
   .chat-head { background: var(--giada-scuro); padding: 17px 20px; font-size: 13px; font-weight: 500; }
@@ -562,9 +585,8 @@ footer a { color: var(--giada); font-weight: 600; }
   .ways-wrap { display: block; }
   .ways-list { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 16px; }
   .way { display: block; padding: 24px; box-shadow: none; border-radius: 10px; }
-  .way-ico { margin-bottom: 18px; }
+  .way-ico { margin-bottom: 18px; place-items: center start; }
   .way h3 { font-size: 16px; font-weight: 600; }
-  .way-tag { font-weight: 500; border-radius: 4px; letter-spacing: 0; margin-top: 10px; }
   .ways-note { background: transparent; border-left: 2px solid var(--bordo); border-radius: 0; padding: 4px 18px; }
   .app-grid { grid-template-columns: minmax(0,.85fr) minmax(0,1.25fr); gap: 20px; align-items: start; }
   .panel { border-radius: 10px; padding: 24px; box-shadow: none; }
@@ -595,8 +617,9 @@ footer a { color: var(--giada); font-weight: 600; }
   .sp-bar i, .bar i { background: var(--giada); }
   .bar.warn i { background: var(--oro-scuro); }
   .bar { height: 6px; }
-  .tax-box { font-size: 13px; background: var(--giada-wash2); padding: 14px; }
-  .tax-box .exempt { font-weight: 500; }
+  .tax-box { font-size: 14px; background: var(--giada-wash2); padding: 14px; }
+  .tax-box.info { background: var(--carta2); }
+  .tax-box.warn { background: var(--oro-wash); border-color: rgba(212,160,23,.38); }
   .ledger table, .card b, .ag-stats b, .decl table { font-variant-numeric: tabular-nums; }
   .ledger td { padding: 14px 12px; border-color: var(--bordo); }
   .ledger th { padding: 10px 12px; font-size: 10px; font-weight: 500; background: var(--carta); }
@@ -614,7 +637,6 @@ footer a { color: var(--giada); font-weight: 600; }
   .modal { background: var(--bianco); border-radius: 12px; }
   .modal-head { border-radius: 12px 12px 0 0; background: var(--giada-scuro); font-weight: 500; }
   .toast { border-radius: 8px; font-weight: 500; }
-  .shot-chip { border-radius: 6px; font-size: 11px; font-weight: 500; }
   :focus-visible { outline: 2px solid var(--giada); outline-offset: 4px; }
 }
 @media screen and (max-width: 860px) {
@@ -636,7 +658,7 @@ footer a { color: var(--giada); font-weight: 600; }
   .hero-inner { padding: 36px 20px 40px; }
   .hero h1 { font-size: 39px; }
   .hero p { font-size: 14px; }
-  .hero .cta-row { align-items: stretch; flex-direction: column; gap: 10px; }
+  .cta-row { align-items: stretch; flex-direction: column; gap: 10px; }
   .hero-trust { flex-direction: column; gap: 10px; }
   .hero-chat { max-width: none; }
   .chat-body { padding: 16px; }
