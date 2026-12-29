@@ -453,7 +453,7 @@ function _json(o) {
       const r = await postJson("/api/profile", { category: $("#obCat").value, revenueEstimate: Number($("#obRev").value) });
       if (!r.ok) return fail(r, "err_save");
       if (ME) localStorage.setItem("ss_onboarded_" + ME.phone, "1");
-      closeModal(); toast(t("Sẵn sàng! Bạn ghi khoản đầu tiên đi.", "Ready! Record your first entry.")); refresh();
+      closeModal(); toast(led.entries?.length ? t("Đã lưu.", "Saved.") : t("Sẵn sàng! Bạn ghi khoản đầu tiên đi.", "Ready! Record your first entry.")); refresh();
     }));
   }
 
