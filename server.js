@@ -2124,8 +2124,9 @@ app.listen(PORT, () =>
   console.log(`📒 Sổ Sạch http://localhost:${PORT} (extraction: ${extractionMode()}, zalo: ${zaloEnabled()}, store: ${mode}, billing: ${payosEnabled() ? "payos" : "pilot"})`));
 
 // Prova dell'assistente con domande finte, dove la chiave API esiste davvero
-// (ASSISTANT_SELFTEST=1): le risposte finiscono nei log, mai su Zalo.
-if (process.env.ASSISTANT_SELFTEST === "1") {
+// (ASSISTANT_SELFTEST=1, o "photo" per la sola lettura dello scontrino finto):
+// le risposte finiscono nei log, mai su Zalo.
+if (/^(1|photo)$/.test(process.env.ASSISTANT_SELFTEST || "")) {
   import("./src/assistant_selftest.js").then((m) => m.runSelfTest()).catch((e) => console.error("selftest:", e?.name));
 }
 

@@ -5,6 +5,8 @@
 // ============================================================================
 import { makeAssistant, decorate } from "./assistant.js";
 import { todayVN } from "./vndate.js";
+import { readFile } from "node:fs/promises";
+import { extractReceipt } from "./extract.js";
 
 const CASES = [
   ["Tỉ lệ tiền Sài sô"],                                   // la domanda vera del 29/12/2026
@@ -25,7 +27,17 @@ const CASES = [
   ["Mình mở quán bún bò", "vậy giờ bắt đầu sao?"],         // due turni
 ];
 
+// Scontrino inventato: 350.000đ di spesa, 28/12/2026.
+async function photo() {
+  const t0 = Date.now();
+  const image = await readFile(new URL("../test/receipt-sample.jpg", import.meta.url), "base64");
+  const r = await extractReceipt(image).then((x) => JSON.stringify(x), (e) => "ERROR " + e.message);
+  console.log(`SELFTEST photo (${Date.now() - t0}ms) ${r}`);
+}
+
 export async function runSelfTest() {
+  await photo();
+  if (process.env.ASSISTANT_SELFTEST === "photo") return;
   const a = makeAssistant();
   let i = 0;
   for (const turns of CASES) {
