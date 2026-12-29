@@ -49,6 +49,8 @@ export async function startBot({ now, port, env = {} }) {
   return {
     api, event, sent, log: () => log,
     say: (uid, text) => event(uid, "user_send_text", { text }),
+    // Il primo "đồng ý" fa vedere i termini, il secondo li accetta.
+    agree: async (uid) => { await event(uid, "user_send_text", { text: "đồng ý" }); return event(uid, "user_send_text", { text: "đồng ý" }); },
     async stop() {
       if (srv.exitCode === null) { const gone = once(srv, "exit"); srv.kill(); await gone; }
       rmSync(dir, { recursive: true, force: true });

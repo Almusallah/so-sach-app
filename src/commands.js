@@ -199,7 +199,7 @@ export function matchLangCommand(raw) {
 //                                    per questo non basta parseAmount, che rifiuta 0)
 export function parseKhaiCommand(raw) {
   const n = normalize(raw).replace(/\s+/g, " ");
-  if (n !== "khai" && !n.startsWith("khai ")) return null;
+  if ((n !== "khai" && !n.startsWith("khai ")) || n.startsWith("khai truong")) return null;
   if (n === "khai") return { help: true };
   const m = /^khai quy ?(\d+)(?:[ /.-]+(?:nam )?(20\d\d))? (?:thu (.+?)(?: chi (.+))?|chi (.+))$/.exec(n);
   if (!m) return { help: true };
@@ -220,7 +220,7 @@ export function parseKhaiCommand(raw) {
 // Più trimestri in un messaggio, a capo o in fila: null, { help } o una lista.
 export function parseKhaiList(raw) {
   const text = String(raw ?? "").normalize("NFC").trim();
-  if (!/^khai(\s|$)/i.test(text)) return parseKhaiCommand(raw);
+  if (!/^khai(\s|$)/i.test(text) || normalize(text).startsWith("khai truong")) return parseKhaiCommand(raw);
   const pieces = text.replace(/(^|\s)khai(?=\s|$)/gi, "$1").trim().split(/\s*[\n;]+\s*|[,.]?\s+(?=qu[yý]\s?\d)/i).filter(Boolean);
   if (pieces.length < 2) { const k = parseKhaiCommand(raw); return k?.help ? k : k && [k]; }
   const list = pieces.map((x) => parseKhaiCommand("khai " + x));
@@ -229,10 +229,25 @@ export function parseKhaiList(raw) {
 
 // "quý 1 thu 360tr", scritto senza "khai": è il totale di un trimestre, non un
 // incasso di oggi. Il chiamante chiede conferma.
-export function parseQuarterTotal(raw) {
-  const m = /^(?:doanh thu )?(?:quy|q) ?([1-4])(?:[ /.-]*(?:nam )?(20\d\d))?[ ,:]+(?:(?:thu|ban|duoc|dc|doanh|ve|toi|minh|em|quan|tiem|shop|la) )+(.+)$/.exec(normalize(raw));
-  const revenue = m && parseAmount(m[3]);
-  return revenue ? { q: Number(m[1]), ...(m[2] ? { year: Number(m[2]) } : {}), revenue, expenses: 0, hasChi: false } : null;
+export function parseQuarterTotal(raw, cur) {
+  const n = normalize(raw).replace(/( (nha|nhe|a|nhe ban))+$/, "");
+  const h = /^(sua (?:lai )?)?(?:doanh thu )?(?:(?:quy|q) ?([1-4])(?:[ /.-]*(?:nam )?(20\d\d))?|quy truoc)[ ,:]+(.+)$/.exec(n);
+  if (!h || (!h[2] && !cur)) return null;
+  const body = h[1] ? h[4].replace(/^(?:(?:thanh|la) )*(?!thu |chi |ban )/, "thu ").replace(/^(?:thanh|la) /, "") : h[4];
+  const m = /^(?:(?:(?:thu|ban|duoc|dc|doanh|ve|toi|minh|em|quan|tiem|shop|la) )+(.+?))?(?:(?:^|[ ,]+)chi (.+))?$/.exec(body);
+  if (!m || (m[1] === undefined && m[2] === undefined)) return null;
+  const revenue = m[1] === undefined ? null : parseAmount(m[1]), expenses = m[2] === undefined ? 0 : parseAmount(m[2]);
+  if ((m[1] !== undefined && !revenue) || expenses === null) return null;
+  const at = h[2] ? { q: Number(h[2]), ...(h[3] ? { year: Number(h[3]) } : {}) } : cur.q === 1 ? { q: 4, year: cur.year - 1 } : { q: cur.q - 1, year: cur.year };
+  return { ...at, revenue, expenses, hasChi: m[2] !== undefined };
+}
+// La risposta a "thu o chi?" quando comincia con "tiền": "tiền bán cà phê" è un
+// incasso, "tiền điện" una spesa. "tiền cọc", "tiền lãi" non si sa: null.
+export function moneyLead(raw) {
+  const s = String(raw).normalize("NFC").trim().toLowerCase(), n = normalize(raw).replace("khach san", "");
+  if (/^tiền (bán|khách (trả|đưa|chuyển|ck))(?=\s|$)/.test(s)) return "thu";
+  if (!n.startsWith("tien ") || (!s.startsWith("tiền bàn ") && /(^| )(ban|khach|thu|coc|lai|loi|no|tip)( |$)/.test(n))) return null;
+  return "chi";
 }
 // "tháng 8 bán được 45tr", "cả năm bán 800tr": torna il mese, o "year".
 export function totalOf(raw) {
@@ -246,7 +261,7 @@ export function totalOf(raw) {
 //   { unclear: true }        vuole correggere, ma non si legge come
 // "sửa xe 200k" è una riparazione: null.
 const FIX_FILLER = /^(?:(?:lại|lai|giúp|giup|dùm|dum|giùm|gium|mình|minh|em|cho|khoản|khoan|cái|số|so|tiền|tien|vừa rồi|vua roi|vừa ghi|vua ghi|vừa nhập|vừa|cuối|cuoi|này|nay|đó|do|là|phải|phai|rồi|roi|từ|tu|mới|moi|thành|thanh)(?:[\s,:.]+|$))+/i;
-const FIX_TAIL = /[\s,.!]*(?:mới đúng|moi dung|nhé|nhe|nha|ạ|đi|rồi|giúp mình|giup minh)?[\s.!]*$/i;
+const FIX_TAIL = /[\s,.!]*(?:mới đúng|moi dung|thôi|thoi|nhé|nhe|nha|ạ|đi|rồi|giúp mình|giup minh)?[\s.!]*$/i;
 function amountInside(text) {
   const w = text.split(/\s+/);
   for (let n = Math.min(4, w.length); n; n--) for (let i = 0; i + n <= w.length; i++) {
@@ -256,7 +271,7 @@ function amountInside(text) {
   return null;
 }
 export function parseCorrection(raw) {
-  const s = String(raw ?? "").normalize("NFC").trim().replace(/\s+/g, " ");
+  const s = String(raw ?? "").normalize("NFC").trim().replace(/\s+/g, " ").replace(/^(?:(?:à|a|ủa|ua|ý|ấy|ơ|ớ|ui|dạ|da|em|mình)[\s,.!]+)+(?=\S)/i, "");
   const m = /^(?:(sửa|sua|đổi|doi|chỉnh|chinh)|(xoá|xóa|xoa|huỷ|hủy|huy|bỏ)|((?:ghi |gõ |nhập |mình |em )*(?:nhầm|nham|lộn|sai)))(?=[\s,.:!]|$)[\s,.:!]*/i.exec(s);
   if (!m) return null;
   const rest = s.slice(m[0].length).replace(FIX_TAIL, "");

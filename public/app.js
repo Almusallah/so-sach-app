@@ -847,7 +847,7 @@ async function init() {
   wire();
   // Messaggio lasciato dalla pagina claim, che manda qui appena finito.
   const flash = sessionStorage.getItem("ss_flash");
-  if (flash) { sessionStorage.removeItem("ss_flash"); toast(flash, 6000); }
+  if (flash) { sessionStorage.removeItem("ss_flash"); toast(flash, Math.max(6000, flash.length * 60)); }
   await getConfig().then(fillCategories).catch(() => {});
   refresh();
 }

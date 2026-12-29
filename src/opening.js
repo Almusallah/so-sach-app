@@ -57,10 +57,10 @@ export function applyOpening(book, { year, quarters }, today = todayVN()) {
       if (amount < 0) { skipped.push({ q, why: `negative ${key}` }); continue; }
       // Uno zero scritto per i ricavi vuol dire "quel trimestre non vendevo" e
       // resta nel libro: senza, chi ha aperto a settembre non uscirebbe mai da
-      // "thiếu số liệu". Campo vuoto (o zero sulle spese, o sul trimestre in
-      // corso) = nessuna dichiarazione: toglie quella di prima.
+      // "thiếu số liệu". Campo vuoto (o zero sulle spese) = nessuna
+      // dichiarazione: toglie quella di prima.
       const typed = vals?.[key] !== undefined && vals[key] !== null && String(vals[key]).trim() !== "";
-      if (amount === 0 && !(typed && type === "thu" && date !== today)) continue;
+      if (amount === 0 && !(typed && type === "thu")) continue;
       keep.push({
         id: openingId(y, q, type),
         type, amount, date,

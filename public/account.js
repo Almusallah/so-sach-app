@@ -70,7 +70,9 @@ function _json(o) {
   const getToken = () => localStorage.getItem(tokenKey);
   let ME = null;
   let pendingAgentCode = "";     // scritto nella registrazione, confermato subito dopo
-  let pendingTrial = 0;          // voci di prova trovate al login: si chiede se portarle
+  // voci di prova trovate al login (o dalla pagina claim): si chiede se portarle
+  let pendingTrial = Number(sessionStorage.getItem("ss_trial")) || 0;
+  sessionStorage.removeItem("ss_trial");
 
   // ---- UI topbar -----------------------------------------------------------
   async function renderAcct() {
@@ -182,7 +184,10 @@ function _json(o) {
     if (!yes) return;
     const r = await postJson("/api/auth/adopt", { anonUid });
     if (!r.ok) return fail(r);
-    toast(movedText(Number(r.moved) || 0)); refresh();
+    const said = [r.moved > 0 && movedText(r.moved),
+      r.kept?.length && t(`Số tự khai ${r.kept.join(", ")} giữ theo sổ của tài khoản.`, `Self-declared ${r.kept.join(", ")}: kept the account's figures.`)].filter(Boolean).join(" ");
+    if (said) toast(said);
+    refresh();
   }
 
   // ---- Đại lý thuế: collegare, con il nome davanti -------------------------------

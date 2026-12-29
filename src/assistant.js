@@ -116,7 +116,7 @@ export const looksLikeQuestion = (raw) => QUESTION.test(foldVietnamese(raw).trim
 const ASKING = /(^|\s)(bao nhieu|nhu the nao|the nao|lam sao|la gi|co phai|phai khong|duoc khong|khong a|khong shop|tai sao|vi sao|khi nao|bao gio|co mat phi|how much|how do)(?=\s|[?.!,]|$)/;
 export function asksSomething(raw, money) {
   const clear = money && (money.entries || (money.type && money.amount && !Object.keys(money).some((k) => k.startsWith("needs"))));
-  if (!clear) return looksLikeQuestion(raw) || /(^|\s)n[àa]o(?=\s|[?.!,]|$)/i.test(String(raw).normalize("NFC"));
+  if (!clear) return looksLikeQuestion(String(raw).normalize("NFC").replace(/(cà|ca|sữa|sua|canh|dưa|dua|nem|me) chua(?=\s|$)/gi, "$1")) || /(^|\s)n[àa]o(?=\s|[?.!,]|$)/i.test(String(raw).normalize("NFC"));
   const s = String(raw).normalize("NFC").toLowerCase().replace(/\s+/g, " ").trim();
   return s.endsWith("?") || ASKING.test(foldVietnamese(s)) || /\s(ở đâu|không|khong|ko|hông|hả|nhỉ|vậy|chưa)[.!]*$/.test(s);
 }

@@ -23,12 +23,15 @@ const I18N = {
   fallback: { vi: "Cách khác: vào <a href=\"/\">sosach.com.vn</a> → đăng nhập / tạo tài khoản → Tài khoản → “Lấy mã kết nối Zalo”, rồi gửi mã 6 ký tự vào khung chat Zalo Sổ Sạch.", en: "Another way: open <a href=\"/\">sosach.com.vn</a> → sign in / create an account → your account → “Get Zalo link code”, then send the 6-character code in the Sổ Sạch Zalo chat." },
   foot: { vi: "Bản thử nghiệm, miễn phí", en: "An experiment, free of charge" },
   err_expired: { vi: "Đường dẫn đã hết hạn (72 giờ). Bạn mở Zalo Sổ Sạch, gõ \"menu\" để nhận đường dẫn mới nhé.", en: "This link has expired (72 hours). Open Sổ Sạch on Zalo and type \"menu\" to get a fresh one." },
-  err_used: { vi: "Đường dẫn này đã được dùng rồi — sổ của bạn đã kết nối. Bạn chỉ cần đăng nhập trên web là thấy sổ.", en: "This link was already used — your book is linked. Just sign in on the web to see it." },
+  err_used: { vi: "Đường dẫn này đã được dùng rồi. Bạn đăng nhập trên web là thấy sổ. Nếu đã xoá tài khoản, bạn ghi một khoản trên Zalo để nhận đường dẫn mới nhé.", en: "This link was already used. Sign in on the web to see your book. If you deleted the account, record an entry on Zalo to get a new link." },
+  err_other_zalo: { vi: "Tài khoản này đang nối với một Zalo khác. Muốn đổi sang Zalo này: đăng nhập trên web → Tài khoản → Ngắt kết nối Zalo, rồi mở lại đường dẫn này.", en: "This account is linked to another Zalo. To switch to this one: sign in on the web → Account → Disconnect Zalo, then open this link again." },
   err_invalid: { vi: "Đường dẫn không hợp lệ hoặc đã được thay bằng đường dẫn mới hơn. Bạn mở Zalo Sổ Sạch, gõ \"menu\" để nhận đường dẫn mới nhé.", en: "This link is not valid, or a newer one has replaced it. Open Sổ Sạch on Zalo and type \"menu\" to get a fresh one." },
   err_net: { vi: "Không kết nối được — bạn kiểm tra mạng rồi thử lại nhé.", en: "Couldn't reach the server — check your connection and try again." },
   linking: { vi: "Đang kết nối…", en: "Linking…" },
   done: { vi: "Xong! Đang mở sổ của bạn…", en: "Done! Opening your book…" },
   moved: { vi: "Xong! {n} khoản đã vào sổ của tài khoản này.", en: "Done! Entries now in this account: {n}." },
+  kept: { vi: "Số tự khai {q} giữ theo sổ trên web.", en: "Self-declared {q}: kept the web figures." },
+  both: { vi: "⚠️ {q} vừa có số tự khai vừa có khoản đã ghi, đang cộng cả hai: bạn kiểm tra lại ở \"Mang sổ cũ sang\" nhé.", en: "⚠️ {q} has both a declared total and recorded entries, added together: please check it under \"Bring your old book\"." },
 };
 // Codici che uccidono il LINK. Gli altri errori (PIN, telefono, termini) si
 // correggono restando sul modulo.
@@ -122,11 +125,14 @@ $("#claimForm").addEventListener("submit", async (e) => {
       }),
     });
     const d = await r.json().catch(() => ({}));
-    if (!r.ok || !d.ok) return DEAD.has(d.code) ? renderDead(d.code, d.error) : retry(d.error || T("err_net"));
+    if (!r.ok || !d.ok) return DEAD.has(d.code) ? renderDead(d.code, d.error) : retry(I18N["err_" + d.code] ? T("err_" + d.code) : d.error || T("err_net"));
     // Stessa chiave di app.js (ss_token): su /#app si è già dentro, ed è la
     // home a dire quante voci sono arrivate (ss_flash).
     localStorage.setItem("ss_token", d.token);
-    if (d.moved > 0) sessionStorage.setItem("ss_flash", T("moved", { n: Number(d.moved) }));
+    const flash = [d.moved > 0 && T("moved", { n: Number(d.moved) }),
+      d.kept?.length && T("kept", { q: d.kept.join(", ") }), d.both?.length && T("both", { q: d.both.join(", ") })].filter(Boolean).join(" ");
+    if (flash) sessionStorage.setItem("ss_flash", flash);
+    if (d.anonEntries) sessionStorage.setItem("ss_trial", d.anonEntries);
     btn.textContent = T("done");
     location.href = "/#app";
   } catch { retry(T("err_net")); }

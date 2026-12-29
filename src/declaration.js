@@ -44,6 +44,10 @@ function gaps(pic) {
   return T(`Sổ năm ${pic.year} ${vi.join("; ")}.`, `The ${pic.year} book ${en.join(" and ")}.`);
 }
 
+// Con trimestri vuoti prima del superamento, la soglia può essere stata
+// passata anche prima: il trimestre di partenza è "al più tardi".
+const unsure = (pic) => pic.missing.some((q) => q < pic.crossQ) || pic.late?.q < pic.crossQ;
+
 // La frase sullo stato fiscale dell'anno: UNA fonte per bot, sito e bozza.
 // `via`: sul sito si preme un pulsante, su Zalo si scrive un comando, e il
 // commercialista che guarda un cliente non può fare né l'uno né l'altro.
@@ -58,7 +62,7 @@ export function taxStatus(pic, { via = "zalo" } = {}) {
     agent: T("Khách cần thêm phần còn thiếu.", "The client needs to add what is missing."),
   }[via];
   // Ad anno chiuso la data vale comunque, sopra o sotto soglia.
-  const until = pic.closed ? T(` Dù trên hay dưới 1 tỷ, hạn cho năm ${Y} là ${due}.`, ` Above or below 1 tỷ, the deadline for ${Y} is ${due}.`) : T("", "");
+  const until = pic.closed ? T(` Hạn thông báo năm ${Y} (từ 1 tỷ trở xuống) hoặc tờ khai quý 4 (trên 1 tỷ) là ${due}; nếu vượt 1 tỷ từ quý trước đó thì hạn của quý đó sớm hơn.`, ` The ${Y} notice (up to 1 tỷ) and the Q4 return (above it) are both due ${due}; if 1 tỷ was passed in an earlier quarter, that quarter was due sooner.`) : T("", "");
   const notice = T(
     `Từ 1 tỷ/năm trở xuống: không phải nộp thuế, không phải nộp tờ khai quý. Chỉ cần thông báo doanh thu cả năm (mẫu 01/TKN-CNKD), chậm nhất ${due}.`,
     `At or below 1 tỷ a year: no tax and no quarterly tờ khai. Just one notice of the year's revenue (mẫu 01/TKN-CNKD), by ${due}.`);
@@ -71,11 +75,11 @@ export function taxStatus(pic, { via = "zalo" } = {}) {
     case "empty": return { tone: "info", ...(pic.expenses ? T(
       `Sổ năm ${Y} chưa có khoản thu (tiền bán) nào, nên chưa nói được gì về thuế.`,
       `The ${Y} book has no income (thu) yet, so there is nothing to say about tax.`) : T(
-      `Năm ${Y} chưa có khoản nào trong sổ, nên chưa nói được gì về thuế.`,
-      `Nothing recorded for ${Y} yet, so there is nothing to say about tax.`)) };
+      `Năm ${Y} chưa có doanh thu nào trong sổ, nên chưa nói được gì về thuế.`,
+      `No sales recorded for ${Y} yet, so there is nothing to say about tax.`)) };
     case "crossed": return { tone: "warn", ...T(
-      `Doanh thu đã ghi năm ${Y} là ${vnd(pic.revenue)}, trên 1 tỷ: phải khai thuế theo quý (mẫu 01/CNKD), từ quý ${pic.crossQ}.`,
-      `Recorded revenue for ${Y} is ${vnd(pic.revenue)}, above 1 tỷ: quarterly filing applies (mẫu 01/CNKD), from Q${pic.crossQ}.`) };
+      `Doanh thu đã ghi năm ${Y} là ${vnd(pic.revenue)}, trên 1 tỷ: phải khai thuế theo quý (mẫu 01/CNKD), ${unsure(pic) ? "muộn nhất là " : ""}từ quý ${pic.crossQ}.` + (lack ? ` ${lack.vi} ${add.vi}` : ""),
+      `Recorded revenue for ${Y} is ${vnd(pic.revenue)}, above 1 tỷ: quarterly filing applies (mẫu 01/CNKD), from Q${pic.crossQ}${unsure(pic) ? " at the latest" : ""}.` + (lack ? ` ${lack.en} ${add.en}` : "")) };
     case "mayCross": return { tone: "warn", ...(lack ? T(
       `${lack.vi} Tính theo số đã ghi, cả năm ${Y} có thể trên 1 tỷ. ${add.vi}${until.vi}`,
       `${lack.en} Going by what is recorded, ${Y} may be above 1 tỷ. ${add.en}${until.en}`) : T(
@@ -85,8 +89,8 @@ export function taxStatus(pic, { via = "zalo" } = {}) {
       `${lack.vi} Thiếu số nên chưa kết luận được về thuế. ${add.vi}${until.vi}`,
       `${lack.en} With figures missing there is no conclusion on tax yet. ${add.en}${until.en}`) };
     case "early": return { tone: "info", ...T(
-      `Mới đầu năm ${Y}, còn sớm để ước tính cả năm.`,
-      `It is early in ${Y}: too soon to estimate the full year.`) };
+      `${pic.today.slice(5) < "02-15" ? `Mới đầu năm ${Y}` : "Sổ mới có số liệu dưới 30 ngày"}, còn sớm để ước tính cả năm.`,
+      `${pic.today.slice(5) < "02-15" ? `It is early in ${Y}` : "The book covers less than 30 days"}: too soon to estimate the full year.`) };
     default: return { tone: "ok", ...(pic.closed ? notice : T(
       `Ước tính cả năm ${Y} khoảng ${about(pic.projection)}, ${near ? "gần tới 1 tỷ, bạn để ý nhé" : "dưới 1 tỷ"}. ${notice.vi}`,
       `Estimated full year ${Y}: about ${about(pic.projection)}, ${near ? "close to 1 tỷ, keep an eye on it" : "below 1 tỷ"}. ${notice.en}`)) };
@@ -110,10 +114,10 @@ export function buildDeclaration(book, { year, q, now = new Date(), via = "zalo"
   const status = taxStatus(pic, { via });
 
   const notes = [T(status.vi, status.en)];
-  if (kind === "quarterly") {
-    if (beforeCrossing) notes.push(T(
+  if (kind === "quarterly" && !old) {
+    if (beforeCrossing) { if (!unsure(pic)) notes.push(T(
       `Đến hết quý ${Q}, doanh thu cộng dồn chưa quá 1 tỷ. Việc khai theo quý bắt đầu từ quý vượt 1 tỷ; doanh thu các quý trước đó khai thế nào, bạn hỏi cơ quan thuế.`,
-      `Up to Q${Q} the running total had not passed 1 tỷ. Quarterly filing starts from the quarter that passes it; ask the tax office how earlier quarters are reported.`));
+      `Up to Q${Q} the running total had not passed 1 tỷ. Quarterly filing starts from the quarter that passes it; ask the tax office how earlier quarters are reported.`)); }
     else if (!tax.known) notes.push(T(
       "Doanh thu ở mức này tính thuế theo cách khác (trên lợi nhuận). Sổ Sạch không tính được, bạn hỏi đại lý thuế nhé.",
       "At this level tax is calculated on profit. Sổ Sạch cannot compute it: ask a đại lý thuế."));
@@ -151,7 +155,7 @@ export function buildDeclaration(book, { year, q, now = new Date(), via = "zalo"
     taxpayer: book.profile.name || "—",
     category: { key: book.profile.category, vi: cat.vi, en: cat.en },
     revenue: t.revenue, expenses: t.expenses, net: t.net,
-    yearRevenue: pic.revenue, yearExpenses: pic.expenses, yearStatus: pic.status, since: pic.since, missing: pic.missing,
+    yearRevenue: pic.revenue, yearExpenses: pic.expenses, yearStatus: pic.status, partial: pic.partial, since: pic.since, missing: pic.missing,
     categoryChosen: !!book.profile.categoryAt,
     declaredRevenue: declaredRevenue(book.entries, { year: Y, q: Q }),
     yearDeclaredRevenue: declaredRevenue(book.entries, { year: Y }),

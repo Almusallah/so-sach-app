@@ -393,6 +393,7 @@ try {
 
   const savedTok8b = token; token = null;
   const t1 = (await api(`/api/claim/test-mint/${ZUID}`)).body.token;
+  await new Promise((r) => setTimeout(r, 5));     // nello stesso millisecondo i due link sono identici
   const t2 = (await api(`/api/claim/test-mint/${ZUID}`)).body.token;
   check("test-mint conia token in forma base64url.base64url", () =>
     assert.match(t2, /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/));

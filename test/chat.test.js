@@ -44,7 +44,7 @@ describe("dicembre: una persona nuova", () => {
   });
 
   test("un guasto nostro non diventa colpa della foto", async () => {
-    await b.say("t4", "đồng ý");
+    await b.agree("t4");
     const r = await b.event("t4", "user_send_image", { attachments: [{ payload: { url: "http://127.0.0.1:1/x.jpg" } }] });
     assert.match(r, /không phải do ảnh của bạn/);
     const h = await b.api("/healthz"), bot = await b.api("/healthz/bot");
@@ -53,7 +53,7 @@ describe("dicembre: una persona nuova", () => {
   });
 
   test("sửa: có cancella, không lo dice, il silenzio non cancella", async () => {
-    await b.say("t5", "đồng ý"); await b.say("t5", "chi 20k trà"); await b.say("t5", "chi 30k đá");
+    await b.agree("t5"); await b.say("t5", "chi 20k trà"); await b.say("t5", "chi 30k đá");
     await b.say("t5", "sửa");
     assert.match(await b.say("t5", "không"), /chưa xoá gì/);
     await b.say("t5", "xoá");
@@ -62,7 +62,7 @@ describe("dicembre: una persona nuova", () => {
   });
 
   test("xoá dữ liệu: serve XOÁ HẾT, e poi non resta niente", async () => {
-    await b.say("t6", "đồng ý"); await b.say("t6", "thu 100k");
+    await b.agree("t6"); await b.say("t6", "thu 100k");
     await b.say("t6", "xoá dữ liệu");
     await b.say("t6", "1");
     assert.match(await b.say("t6", "sổ"), /Thu: 100\.000đ/);
@@ -156,7 +156,7 @@ describe("dicembre: una persona nuova", () => {
 
 describe("5 gennaio 2027", () => {
   let b;
-  before(async () => { b = await startBot({ now: "2027-01-05T03:00:00Z", port: 3535 }); await b.say("g", "đồng ý"); });
+  before(async () => { b = await startBot({ now: "2027-01-05T03:00:00Z", port: 3535 }); await b.agree("g"); });
   after(() => b.stop());
 
   test("un incasso di gennaio non fa scattare la soglia", async () => {
@@ -227,7 +227,7 @@ describe("revisione: consenso, domande e correzioni", () => {
   });
 
   test("«sửa thành» cambia la voce, non ne aggiunge una", async () => {
-    await talk("fix", "đồng ý", "thu 5tr");
+    await b.agree("fix"); await talk("fix", "thu 5tr");
     assert.match(await talk("fix", "sửa thành 500k"), /Sửa khoản này\?/);
     assert.match(await talk("fix", "sổ"), /Thu: 5\.000\.000đ/, "senza un sì non cambia niente");
     await talk("fix", "sửa thành 500k", "1");
@@ -241,7 +241,7 @@ describe("revisione: consenso, domande e correzioni", () => {
   });
 
   test("una risposta che non si capisce non perde l'importo", async () => {
-    await talk("ans", "đồng ý");
+    await b.agree("ans");
     assert.match(await talk("ans", "200k", "không nhớ"), /chưa ghi gì[\s\S]*200\.000đ/);
     assert.match(await talk("ans", "2"), /CHI 200\.000đ/);
     assert.match(await talk("ans", "300k", "tiền điện"), /CHI 300\.000đ · tiền điện/);
@@ -249,7 +249,7 @@ describe("revisione: consenso, domande e correzioni", () => {
   });
 
   test("foto poco leggibili: una domanda alla volta, nessuna si perde", async () => {
-    await talk("ph", "đồng ý", receipt(100_000, 0.4), receipt(200_000, 0.4), receipt(300_000, 0.4), receipt(999_000));
+    await b.agree("ph"); await talk("ph", receipt(100_000, 0.4), receipt(200_000, 0.4), receipt(300_000, 0.4), receipt(999_000));
     const first = await talk("ph", "1");
     assert.match(first, /Đã ghi[\s\S]*100\.000đ[\s\S]*chưa chắc[\s\S]*200\.000đ/);
     await talk("ph", "không"); await talk("ph", "1");
@@ -257,20 +257,20 @@ describe("revisione: consenso, domande e correzioni", () => {
   });
 
   test("foto rotta e credito finito non sono la stessa cosa", async () => {
-    await talk("bad", "đồng ý");
+    await b.agree("bad");
     assert.match(await talk("bad", pic('400:{"error":{"message":"Could not process image"}}')), /chưa đọc được hoá đơn/);
     assert.match(await talk("bad", pic('400:{"error":{"message":"Your credit balance is too low"}}')), /không phải do ảnh của bạn/);
   });
 
   test("il mestiere si chiede, e l'imposta usa quello", async () => {
-    await talk("trade", "đồng ý", "khai quý 1 thu 600tr quý 2 thu 600tr quý 3 thu 600tr", "khai quý 4 thu 600tr");
+    await b.agree("trade"); await talk("trade", "khai quý 1 thu 600tr quý 2 thu 600tr quý 3 thu 600tr", "khai quý 4 thu 600tr");
     assert.match(await talk("trade", "quý"), /Bạn kinh doanh gì\?/);
     assert.match(await talk("trade", "1"), /Thuế tạm tính: 8\.100\.000đ/);
   });
 
   test("quý 1 thu 360tr è un saldo, tháng 8 non è oggi, 2025 e il futuro no", async () => {
-    await talk("tot", "đồng ý");
-    assert.match(await talk("tot", "quý 1 thu 360tr"), /tổng doanh thu cả quý 1\/2026/);
+    await b.agree("tot");
+    assert.match(await talk("tot", "quý 1 thu 360tr"), /tổng cả quý 1\/2026: thu 360/);
     assert.match(await talk("tot", "1"), /Quý 1\/2026: thu 360\.000\.000đ/);
     for (const t of ["tháng 8 bán được 45tr", "cả năm bán được 850tr"]) assert.match(await talk("tot", t), /Mình chưa ghi/, t);
     assert.match(await talk("tot", "khai quý 1/2027 thu 10tr"), /chưa tới/);
@@ -281,7 +281,7 @@ describe("revisione: consenso, domande e correzioni", () => {
 
   test("codice sbagliato o con spazi, e cancellazione con parole diverse", async () => {
     assert.match(await talk("cod", "mã 3CW PUH"), /không đúng hoặc đã hết hạn/);
-    await talk("cod", "đồng ý", "thu 1tr", "tôi muốn xoá dữ liệu");
+    await b.agree("cod"); await talk("cod", "thu 1tr", "tôi muốn xoá dữ liệu");
     assert.match(await talk("cod", "không"), /giữ nguyên sổ/);
     assert.match(await talk("cod", "xoá hết", "xoá hết đi"), /đã xoá toàn bộ/);
   });
@@ -290,7 +290,7 @@ describe("revisione: consenso, domande e correzioni", () => {
   test("collegando i due libri lo stesso trimestre non si conta due volte", async () => {
     const { token } = (await register(b, "0911000031")).body;
     await b.api("/api/opening", { method: "POST", token, body: { year: 2026, quarters: { 1: { revenue: 200_000_000 }, 2: { revenue: 200_000_000 } } } });
-    await talk("lk", "đồng ý", "khai quý 1 thu 200tr", "khai quý 2 thu 190tr", "thu 1tr");
+    await b.agree("lk"); await talk("lk", "khai quý 1 thu 200tr", "khai quý 2 thu 190tr", "thu 1tr");
     const code = await linkCode(token);
     assert.match(await talk("lk", code.slice(0, 3).toLowerCase() + " " + code.slice(3)), /chuyển 1 khoản[\s\S]*quý 2\/2026 giữ theo sổ trên web/);
     assert.equal((await b.api("/api/ledger", { token })).body.year.revenue, 401_000_000);
@@ -317,7 +317,8 @@ describe("revisione: consenso, domande e correzioni", () => {
     assert.equal((await b.api("/api/auth/adopt", { method: "POST", token, body: { anonUid: "wchat9" } })).body.moved, 0);
     assert.equal((await b.api("/api/ledger", { token })).body.year.revenue, 200_000_000);
 
-    const link = /claim\/(\S+)/.exec(await talk("cl", "đồng ý", "thu 1tr"))[1];
+    await b.agree("cl");
+    const link = /claim\/(\S+)/.exec(await talk("cl", "thu 1tr"))[1];
     const claim = (phone) => b.api("/api/claim", { method: "POST", body: { token: link, claimToken: link, phone, pin: "246810", acceptTerms: true } });
     const first = await claim("0911000035");
     assert.equal(first.status, 200, JSON.stringify(first.body));
@@ -340,5 +341,136 @@ describe("revisione: consenso, domande e correzioni", () => {
     assert.equal((await b.api("/api/extract", { method: "POST", token, body: { image: { a: 1 } } })).status, 400);
     assert.equal((await b.api("/api/profile?uid=wchatN", { method: "POST", body: { name: "Quán X" } })).status, 403);
     assert.deepEqual((await b.api("/api/demo-seed?uid=wchatZ", { method: "DELETE" })).body, { ok: true, removed: 0 });
+  });
+
+  test("il sì ai termini conta solo dopo averli letti, e un sì a un'altra domanda resta di quella", async () => {
+    assert.match(await talk("cold", "đồng ý"), /THỬ NGHIỆM[\s\S]*Trả lời ĐỒNG Ý/);
+    assert.match(await talk("cold", "đồng ý"), /Cảm ơn bạn đã đồng ý/);
+    assert.match(await talk("agr", "tiền rau 200k", "đồng ý"), /THỬ NGHIỆM[\s\S]*200\.000đ/);
+    assert.match(await talk("agr", "đồng ý"), /Đã ghi[\s\S]*200\.000đ/);
+    assert.match(await talk("agw", "thu 5tr", "xoá dữ liệu", "đồng ý"), /XOÁ HẾT/);
+    assert.ok(!/Đã ghi/.test(await talk("agw", "không")));
+  });
+
+  test("«tiền bán cà phê» è un incasso, «tiền cọc» si richiede", async () => {
+    await b.agree("lead");
+    assert.match(await talk("lead", "200k", "tiền bán cà phê"), /THU 200\.000đ/);
+    assert.match(await talk("lead", "210k", "tiền khách sạn"), /CHI 210\.000đ/);
+    assert.match(await talk("lead", "220k", "tiền cọc của khách"), /tiền bán hay tiền mua/);
+    assert.match(await talk("lead", "1"), /THU 220\.000đ/);
+  });
+
+  test("in attesa dei termini una correzione non tocca la voce sbagliata", async () => {
+    await talk("h2", "thu 500k", "chi 200k rau");
+    assert.match(await talk("h2", "xoá khoản 300k"), /chưa đổi gì[\s\S]*500\.000đ[\s\S]*200\.000đ/);
+    assert.match(await talk("h2", "sửa 500k thành 550k"), /550\.000đ[\s\S]*200\.000đ/);
+    assert.match(await talk("h2", "xoá khoản 200k"), /Mình bỏ: [\s\S]*200\.000đ[\s\S]*chờ[\s\S]*550\.000đ/);
+    const r = await talk("h3", "thu 500k", receipt(90_000), "sửa thành 600k", "đồng ý");
+    assert.match(r, /THU 600\.000đ/); assert.match(r, /90\.000đ/);
+  });
+
+  test("«sai rồi» a una domanda aperta riguarda quella, non una voce vecchia", async () => {
+    await b.agree("op"); await talk("op", "thu 5tr");
+    assert.match(await talk("op", "tiền rau 200k", "sai rồi"), /không ghi/);
+    assert.match(await talk("op", "tiền rau 200k", "sửa thành 300k"), /CHI 300\.000đ[\s\S]*trả lời 1/);
+    assert.match(await talk("op", "1"), /Đã ghi[\s\S]*CHI 300\.000đ/);
+    assert.match(await talk("op", "quý 1 thu 360tr", "nhầm, 380tr"), /thu 380\.000\.000đ\?/);
+    assert.match(await talk("op", "1"), /Quý 1\/2026: thu 380\.000\.000đ/);
+    assert.match(await talk("op", receipt(150_000, 0.4), "sửa thành 170k", "1"), /CHI 170\.000đ/);
+    assert.match(await talk("op", "quý 4"), /Thu: 5\.000\.000đ\nChi: 470\.000đ/);
+  });
+
+  test("le foto in fila non spariscono con un altro messaggio", async () => {
+    await b.agree("q"); await talk("q", receipt(150_000, 0.4), receipt(250_000, 0.4));
+    assert.match(await talk("q", "chi 180k"), /CHI 180\.000đ[\s\S]*chưa chắc[\s\S]*250\.000đ/, "la terza opzione vale per la prima foto");
+    assert.match(await talk("q", "300k"), /tiền bán hay tiền mua/);
+    assert.match(await talk("q", "2"), /CHI 300\.000đ[\s\S]*chưa chắc[\s\S]*250\.000đ/, "dopo l'altra domanda si torna alla foto");
+    assert.match(await talk("q", "ok lưu đi"), /Đã ghi[\s\S]*250\.000đ/);
+    await talk("q", receipt(350_000, 0.4));
+    await talk("q", "sổ"); await talk("q", "sổ");
+    assert.match(await talk("q", "sổ"), /Ảnh lúc nãy mình chưa ghi/, "non si insiste all'infinito");
+    assert.match(await talk("q", "sổ"), /Chi: 730\.000đ/);
+  });
+
+  test("modi comuni di correggersi", async () => {
+    await b.agree("sorry"); await talk("sorry", "thu 5tr");
+    for (const t of ["à nhầm 500k", "ủa nhầm, 500k", "ý lộn 500k", "dạ sửa thành 500k", "dạ em nhầm, 500k thôi"]) {
+      assert.match(await talk("sorry", t), /Sửa khoản này\?[\s\S]*5\.000\.000đ[\s\S]*→[\s\S]* 500\.000đ/, t);
+      await talk("sorry", "không");
+    }
+  });
+
+  test("il totale di un trimestre non si somma a ciò che il libro ha già", async () => {
+    await b.agree("sum"); await talk("sum", "khai quý 1 thu 250tr", "khai quý 2 thu 250tr", "khai quý 3 thu 250tr", "thu 120tr ngày 10/11", "thu 100tr hôm qua");
+    assert.match(await talk("sum", "quý 4 thu 240tr"), /Trong sổ đã có thu 220\.000\.000đ[\s\S]*ghi thêm thu 20\.000\.000đ/);
+    const r = await talk("sum", "1");
+    assert.match(r, /cả quý là 240\.000\.000đ/); assert.ok(!/trên 1 tỷ:/.test(r), r);
+    assert.match(await talk("sum", "sổ"), /Thu: 990\.000\.000đ/);
+    assert.match(await talk("sum", "quý 4 thu 240tr"), /chưa ghi gì thêm/);
+    assert.match(await talk("sum", "sửa quý 1 thu 200tr", "1"), /Quý 1\/2026: thu 200\.000\.000đ/);
+    assert.match(await talk("sum", "quý 2 thu 300tr chi 100tr", "1"), /Quý 2\/2026: thu 300\.000\.000đ, chi 100\.000\.000đ/);
+    assert.match(await talk("sum", "quý trước bán 200tr nha"), /quý 3\/2026: thu 200\.000\.000đ\?/);
+    assert.match(await talk("sum", "1", "tháng 8 thu 45tr chi 20tr"), /Mình chưa ghi/);
+    assert.match(await talk("sum", "sổ"), /Thu: 940\.000\.000đ\nChi: 100\.000\.000đ/);
+  });
+
+  test("«khai quý 4 thu 0» resta nel libro e fa uscire dal giro", async () => {
+    await b.agree("zero"); await talk("zero", "khai quý 1 thu 150tr", "khai quý 2 thu 150tr", "khai quý 3 thu 150tr");
+    const r = await talk("zero", "khai quý 4 thu 0");
+    assert.match(r, /Quý 4\/2026: thu 0đ/); assert.match(r, /dưới 1 tỷ/); assert.ok(!/chưa có doanh thu quý 4/.test(r), r);
+  });
+
+  test("sopra 1 tỷ si dicono comunque i trimestri che mancano", async () => {
+    await b.agree("gap"); await talk("gap", "thu 700tr ngày 10/8", "1", "thu 700tr ngày 10/11", "1");
+    assert.match(await talk("gap", "sổ"), /muộn nhất là từ quý 4\. Sổ năm 2026 chưa có doanh thu quý 1/);
+    assert.ok(!/chưa quá 1 tỷ/.test(await talk("gap", "quý 3")));
+  });
+
+  test("un importo non confermato non sparisce in silenzio", async () => {
+    await b.agree("lost");
+    assert.match(await talk("lost", "200k", "sổ"), /200\.000đ lúc nãy mình chưa ghi/);
+    assert.match(await talk("lost", "200k", receipt(90_000)), /200\.000đ lúc nãy mình chưa ghi[\s\S]*90\.000đ/);
+    await talk("lost", "sửa", "thu 500k");
+    assert.match(await talk("lost", "khoản mới"), /Đã ghi[\s\S]*THU 500\.000đ/);
+  });
+
+  test("spese che cominciano con sửa o khai, e i pomodori", async () => {
+    await b.agree("rep"); await talk("rep", "thu 5tr");
+    for (const t of ["sửa tủ lạnh 500k", "sửa bàn ghế 300k", "sửa cái quạt 200k", "khai trương quán 5tr", "50k cà chua"])
+      assert.match(await talk("rep", t), /tiền bán hay tiền mua|Mình hiểu là/, t);
+  });
+
+  test("in inglese si risponde anche «out» e «money in»", async () => {
+    await b.agree("en"); await talk("en", "english");
+    assert.match(await talk("en", "200k", "out"), /OUT 200\.000đ|CHI 200\.000đ/);
+    assert.match(await talk("en", "300k", "money in"), /IN 300\.000đ|THU 300\.000đ/);
+  });
+
+  const claimLink = (r) => /\/claim\/([\w.\-%]+)/.exec(r)?.[1];
+  const claim = (token, phone, extra = {}) => b.api("/api/claim", { method: "POST", body: { token, phone, pin: "246810", acceptTerms: true, ...extra } });
+  test("claim: un secondo Zalo non scollega il primo, e i saldi tenuti si dicono", async () => {
+    const acc = (await register(b, "0911000041")).body.token;
+    await b.api("/api/opening", { method: "POST", token: acc, body: { year: 2026, quarters: { 1: { revenue: 200_000_000 }, 4: { revenue: 240_000_000 } } } });
+    await b.agree("m2"); const link = claimLink(await talk("m2", "khai quý 1 thu 300tr", "thu 2tr"));
+    const r = await claim(link, "0911000041");
+    assert.deepEqual([r.status, r.body.moved, r.body.kept, r.body.both], [200, 1, ["quý 1/2026"], ["quý 4/2026"]]);
+    await b.agree("m3"); const second = claimLink(await talk("m3", "thu 400k"));
+    const no = await claim(second, "0911000041");
+    assert.deepEqual([no.status, no.body.code], [409, "other_zalo"]);
+    assert.match(await talk("m2", "sổ"), /Sổ năm 2026/, "il primo resta collegato");
+    assert.equal((await claim(second, "0911000042")).status, 200, "il link vale ancora");
+  });
+
+  test("il campione non cambia il mestiere scelto, e il nome di prova segue nell'account", async () => {
+    const q = "?uid=wchat10", post = (path, body) => b.api(path + q, { method: "POST", body });
+    await post("/api/terms/accept", { version: (await b.api("/api/config")).body.terms.version });
+    assert.equal((await post("/api/profile", { category: "distribution" })).status, 200);
+    await post("/api/demo-seed"); await b.api("/api/demo-seed" + q, { method: "DELETE" });
+    assert.equal((await b.api("/api/ledger" + q)).body.profile.category, "distribution");
+    await post("/api/profile", { name: "Quán Cô Ba" });
+    await post("/api/ledger", { type: "thu", amount: 700_000, date: "2026-12-29" });
+    const { token } = (await register(b, "0911000043", { name: "", anonUid: "wchat10" })).body;
+    const led = (await b.api("/api/ledger", { token })).body;
+    assert.deepEqual([led.profile.name, led.profile.category, led.year.revenue], ["Quán Cô Ba", "distribution", 700_000]);
   });
 });

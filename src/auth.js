@@ -111,7 +111,7 @@ export function createLinkCode(phone) {
   for (const [c, r] of linkCodes) if (r.exp < now) linkCodes.delete(c); // purge
   let code;
   do { code = Array.from({ length: 6 }, () => LINK_ALPHABET[crypto.randomInt(LINK_ALPHABET.length)]).join(""); }
-  while (linkCodes.has(code));
+  while (linkCodes.has(code) || !/\d/.test(code) || !/[A-Z]/.test(code));
   linkCodes.set(code, { phone, exp: now + 15 * 60 * 1000 });
   return code;
 }

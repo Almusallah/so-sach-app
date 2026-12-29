@@ -782,6 +782,7 @@ function noteAround(body, a, part, slice) {
 }
 
 // Nessun "thu"/"chi" in testa: solo cifre, o una frase da cui si deduce.
+const NOT_REPAIR = vocab("lại|khoản|cái|số|giá|tiền|đơn|giùm|giúp|dùm|mình|em|cho|thu|chi|mua|bán|vừa|cuối|từ|là");
 function implicit(toks, ctx, out) {
   const first = toks[0], amounts = scan(toks), main = mains(toks, amounts);
   if (first.t === "w" && first.raw === first.f && /^[a-z]{3,5}$/.test(first.f) && toks.length > 1
@@ -795,7 +796,7 @@ function implicit(toks, ctx, out) {
   if (amounts.some((a) => a.kind === "bad") || main.length > 1) return null;
   // corregge, non registra; "sửa xe 200k" invece è una riparazione (fatta o pagata: si chiede)
   const repair = first.f === "sua" && toks[1]?.t === "w" && !toks.some((t) => ["thanh", "sang"].includes(t.f))
-    && !["lai", "khoan", "cai", "so", "gia", "tien", "don", "gium", "giup", "dum", "minh", "em", "cho", "thu", "chi", "mua", "ban", "vua", "cuoi", "tu", "la"].includes(toks[1].f);
+    && (!isWord(toks[1], NOT_REPAIR) || (toks[1].f === "cai" && toks[2]?.t === "w" && toks[2].idx < toks.at(-1).idx && !isWord(toks[2], vocab("đó|này|vừa|cuối|số"))));
   if (!repair && ["sửa", "sua", "xoá", "xóa", "xoa", "huỷ", "hủy", "huy", "bỏ"].includes(first.raw)) return null;
   if (!main.length) {
     const [a] = amounts;
@@ -990,7 +991,7 @@ function readLines(lines, today) {
 function readMessage(line, today) {
   const { s, toks: raw } = lex(line);
   const toks = unglue(raw);
-  if (!toks.length || isQuestion(toks) || toks.some((t, i) => t.f === "khai" && (i === 0 || toks[i + 1]?.f === "quy"))) return null;
+  if (!toks.length || isQuestion(toks) || toks.some((t, i) => t.f === "khai" && ((i === 0 && toks[1]?.f !== "truong") || toks[i + 1]?.f === "quy"))) return null;
   // forma da codice di collegamento ("SUA123", "ABC12K"): mai un importo
   if (/^[a-z][a-z0-9]{5}$/i.test(s) && /\d/.test(s) && !(leadOf(toks) && clearAt(toks, leadOf(toks).len))) return null;
   return readLine(toks, context(toks, today));

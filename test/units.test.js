@@ -514,7 +514,7 @@ test("declaredRevenue: la tờ khai sa dire quanta parte non ha una foto dietro"
 import { readFileSync } from "node:fs";
 import { TERMS_VERSION } from "../src/terms.js";
 import { matchCommand, normalize, menuText, COMMANDS, parseKhaiCommand, parsePeriod } from "../src/commands.js";
-import { buildDeclaration, deadlineFor } from "../src/declaration.js";
+import { buildDeclaration, deadlineFor, taxStatus } from "../src/declaration.js";
 import { formatQuarterMessage, formatEntryMessage, vnDate } from "../src/zalo.js";
 
 test("matchCommand: i vietnamiti scrivono spesso senza segni diacritici", () => {
@@ -1287,4 +1287,49 @@ test("parseCorrection: corregge, o è una riparazione?", () => {
     ["sửa", null], ["xoá", null], ["sửa xe 200k", null], ["sửa quạt hỏng 150k", null], ["sửa chữa tủ lạnh 1tr", null], ["huỷ đơn 200k", null],
     ["xoá dữ liệu", null], ["thu 500k", null], ["chi 200k sửa xe", null], ["đổi gas 400k", null],
   ]) assert.deepEqual(parseCorrection(t), want, t);
+});
+
+test("oltre 1 tỷ con trimestri vuoti: «al più tardi», e mai «non ancora superato»", () => {
+  const book = { profile: { category: "distribution", categoryAt: "x" }, entries: [thu("2026-07-10", 800_000_000), thu("2026-10-10", 900_000_000)] };
+  const d = buildDeclaration(book, { year: 2026, q: 4, now: DEC29 }), q3 = buildDeclaration(book, { year: 2026, q: 3, now: DEC29 });
+  assert.match(d.notes[0].vi, /muộn nhất là từ quý 4\. Sổ năm 2026 chưa có doanh thu quý 1/);
+  assert.ok(!/chưa quá 1 tỷ/.test(JSON.stringify(q3.notes)));
+  const full = buildDeclaration({ ...book, entries: [...book.entries, saldo(1, 0), saldo(2, 0)] }, { year: 2026, q: 4, now: DEC29 });
+  assert.match(full.notes[0].vi, /\), từ quý 4\.$/);
+});
+
+test("lo zero nel trimestre in corso si salva, e il ritmo parte dalla prima vendita", () => {
+  const book = { profile: {}, entries: [1, 2, 3].map((q) => saldo(q, 150_000_000)) };
+  assert.equal(statusOf(book.entries), "partial");
+  applyOpening(book, { year: 2026, quarters: { 4: { revenue: "0" } } }, "2026-12-29");
+  assert.equal(statusOf(book.entries), "under");
+  applyOpening(book, { year: 2026, quarters: { 4: { revenue: "" } } }, "2026-12-29");
+  assert.equal(statusOf(book.entries), "partial", "il campo vuoto invece toglie la dichiarazione");
+  // aperto a fine febbraio, 150 triệu in cinque settimane: la media non parte da gennaio
+  assert.equal(statusOf([saldo(1, 0, 2027), thu("2027-02-25", 150_000_000)], new Date("2027-03-31T03:00:00Z")), "mayCross");
+  assert.equal(statusOf([saldo(1, 0, 2027)], new Date("2027-03-20T03:00:00Z")), "empty", "un solo zero non è una stima");
+});
+
+test("frasi vere tutto l'anno: gennaio con dei buchi, un negozio di dicembre, il 2025", () => {
+  const jan = taxStatus(yearPicture([saldo(2, 330_000_000), saldo(3, 330_000_000), saldo(4, 330_000_000)], { year: 2026, now: JAN5 }));
+  assert.ok(!/Dù trên hay dưới/.test(jan.vi)); assert.match(jan.vi, /vượt 1 tỷ từ quý trước đó thì hạn của quý đó sớm hơn/);
+  const late = [saldo(1, 0), saldo(2, 0), saldo(3, 0), thu("2026-12-05", 5_000_000), thu("2026-12-20", 20_000_000)];
+  assert.match(taxStatus(yearPicture(late, { now: DEC29 })).vi, /^Sổ mới có số liệu dưới 30 ngày/);
+  const old = buildDeclaration({ profile: {}, entries: [thu("2025-11-05", 1_500_000_000)] }, { year: 2025, q: 4, now: DEC29 });
+  assert.ok(!/trên lợi nhuận/.test(JSON.stringify(old.notes)));
+});
+
+test("foglio Google: niente 0 dove il bot dice che i dati non bastano", async () => {
+  const { buildSheetsPayload } = await import("../src/sheets.js");
+  const cell = (entries, profile = { category: "distribution", categoryAt: "x" }) =>
+    JSON.stringify(buildSheetsPayload({ profile, entries }, { now: DEC29 })).match(/Thuế tạm tính[^\]]*?,([^,\]]+)\]/)[1];
+  assert.equal(cell([saldo(1, 2e8), saldo(3, 2e8), saldo(4, 2e8)]), '"chưa đủ số liệu"');
+  assert.equal(cell([1, 2, 3, 4].map((q) => saldo(q, 2e8))), "0");
+  assert.equal(cell([1, 2, 3, 4].map((q) => saldo(q, 6e8)), { category: "services_goods" }), '"chưa chọn ngành"');
+  assert.equal(cell([1, 2, 3, 4].map((q) => saldo(q, 6e8))), "8100000");
+});
+
+test("i codici di collegamento hanno sempre una cifra e una lettera", async () => {
+  const { createLinkCode } = await import("../src/auth.js");
+  for (let i = 0; i < 300; i++) assert.match(createLinkCode("0900000000"), /^(?=.*\d)(?=.*[A-Z])[A-Z0-9]{6}$/);
 });

@@ -146,7 +146,7 @@ function coverage(entries, Y, today) {
   while (!known(end)) end--;
   let start = end;
   while (start > 1 && known(start - 1) && !noSales(start - 1) && late?.q !== start) start--;
-  const whole = declared[start] !== undefined || (start === 1 ? !late : known(start - 1) && !noSales(start - 1));
+  const whole = declared[start] === 0 && live[start] ? false : declared[start] !== undefined || (start === 1 ? !late : known(start - 1) && !noSales(start - 1));
   const from = whole ? qStart(Y, start) : live[start];
   const to = end === last && !closed ? today : qEnd(Y, end);
   let revenue = 0;
@@ -176,9 +176,9 @@ export function yearPicture(entries, { year, now = new Date() } = {}) {
   // il trimestre in cui il cumulato supera la soglia: da lì si dichiara
   let sum = 0, crossQ = 0;
   for (let q = 1; q <= 4 && !crossQ; q++) if ((sum += totals(entries, { year: Y, q }).revenue) > THRESHOLDS.taxFree) crossQ = q;
-  const base = { year: Y, closed, revenue, expenses, net, crossQ, since: c.since, missing: c.missing, late: c.late, partial, limit: THRESHOLDS.taxFree };
+  const base = { year: Y, closed, revenue, expenses, net, crossQ, since: c.since, missing: c.missing, late: c.late, partial, today, limit: THRESHOLDS.taxFree };
   if (Y < FIRST_TAX_YEAR) return { ...base, projection: null, status: "old" };
-  if (c.none) return { ...base, projection: null, status: "empty" };
+  if (c.none || (!revenue && !closed)) return { ...base, projection: null, status: "empty" };
 
   const rate = c.run.days >= MIN_DAYS ? c.run.revenue / c.run.days : null;
   const left = Math.max(0, 365 - daysBetween(`${Y}-01-01`, today));
