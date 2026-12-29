@@ -391,7 +391,7 @@ async function handoffLine(uid, text, lang) {
     if (told) lastHandoff.set(uid, Date.now());
   }
   if (told) return lang === "en"
-    ? "👤 I've let Yuri, who makes Sổ Sạch, know. He'll answer you right here."
+    ? "👤 I've let Yuri, who makes Sổ Sạch, know. Yuri will answer you right here."
     : "👤 Mình đã báo cho Yuri, người làm Sổ Sạch. Yuri sẽ trả lời bạn ngay tại đây.";
   return lang === "en"
     ? "👤 Yuri, who makes Sổ Sạch, reads this chat and will answer you here."

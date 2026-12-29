@@ -20,6 +20,7 @@
    ora lo avvisa all'avvio, ma il sintomo naturale è "il bot tace".
 5. Render env: `ZALO_APP_ID`, `ZALO_APP_SECRET`, `ZALO_OA_SECRET_KEY` → redeploy.
 6. **Token**: `Official Account → Thiết lập chung` → metti come *Official Account Callback Url*
+   (la rotta è chiusa: metti `ZALO_OA_SETUP=1` su Render solo per questo passaggio, poi toglila)
    `https://<dominio>/zalo/oa-callback`, spunta i permessi, poi apri l'*Đường dẫn yêu cầu cấp quyền*
    e concedi come admin OA. Zalo rimanda al callback con un `oa_code` monouso che il server
    scambia da solo per access + refresh token, salvandoli nello store.

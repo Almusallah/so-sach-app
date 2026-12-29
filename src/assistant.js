@@ -202,7 +202,7 @@ export function decorate({ reply, topic, first }, { lang = "vi", handoff = "" } 
       : "ℹ️ Thông tin tham khảo, bạn hỏi lại đại lý thuế hoặc cơ quan thuế trước khi nộp nhé.") : "",
     handoff,
     first ? (en
-      ? '🤖 I\'m Sổ Sạch\'s AI assistant (experimental). Type "menu" for the commands.'
-      : '🤖 Mình là trợ lý AI của Sổ Sạch (bản thử nghiệm). Gõ "menu" để xem các lệnh.') : "",
+      ? '🤖 I\'m Sổ Sạch\'s AI assistant (experimental). Type "menu" for the commands. Terms and data: sosach.com.vn/dieu-khoan.html'
+      : '🤖 Mình là trợ lý AI của Sổ Sạch (bản thử nghiệm). Gõ "menu" để xem các lệnh. Điều khoản và dữ liệu: sosach.com.vn/dieu-khoan.html') : "",
   ].filter(Boolean).join("\n\n");
 }
