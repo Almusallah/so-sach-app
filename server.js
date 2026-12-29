@@ -17,7 +17,7 @@ import { extractReceipt, extractionMode, keyProblem } from "./src/extract.js";
 import { zaloEnabled, verifyWebhook, webhookSecretStatus, sendText, sentByBot, fetchImageBase64, formatEntryMessage, entriesPreview, formatQuarterMessage, formatYearMessage, formatLowConfidenceMessage, tradeQuestion, tokenStatus, sendHealth } from "./src/zalo.js";
 import { matchCommand, matchCommandFuzzy, matchLangCommand, normalize, menuText, firstStepText, parseKhaiList, parseQuarterTotal, totalOf, parseCorrection, moneyLead, parsePeriod, suggestCommands, suggestionText } from "./src/commands.js";
 import { makePendingStore } from "./src/pending.js";
-import { buildDeclaration, taxStatus } from "./src/declaration.js";
+import { buildDeclaration, taxStatus, tradeChosen, unsure } from "./src/declaration.js";
 import { TERMS_VERSION, TERMS_URL, termsAccepted, termsRecord, termsText, isAgreement } from "./src/terms.js";
 import { bootstrapFromEnv, exchangeOaCode, getAccessToken, keepTokenFresh, refreshHealth } from "./src/zalo_token.js";
 import {
@@ -30,7 +30,7 @@ import { PLANS, payosEnabled, createPaymentLink, verifyPayosWebhook, activateSub
 import { sosachScore } from "./src/score.js";
 import { parseMoneyCommand, parseAmount, completeMoney, saidYes, saidNo } from "./src/amount.js";
 import { todayVN, realDate } from "./src/vndate.js";
-import { applyOpening, openingOf, declaredRevenue, latestCorrectable } from "./src/opening.js";
+import { applyOpening, openingOf, openingId, declaredRevenue, latestCorrectable } from "./src/opening.js";
 import { sampleEntries, SAMPLE_PROFILE } from "./src/sample.js";
 import { demoAgency } from "./src/demo_agency.js";
 import { validateSheetsUrl, buildSheetsPayload, makePushQueue, pushToSheet } from "./src/sheets.js";
@@ -1133,11 +1133,13 @@ async function onKhai(uid, rawText, ks, lang) {
     // che dice il messaggio.
     saved = await mutateBookDurable(bookUid, (b) => list.map((k) => {
       const was = openingOf(b, k.year)[k.q];
+      const zero = k.revenue === null && b.entries.find((e) => e.id === openingId(k.year, k.q, "thu") && !e.amount);
       // Ciò che non si nomina resta com'era: correggere il thu non cancella il chi.
       const revenue = k.revenue ?? (was && (was.revenue || was.noSales) ? was.revenue : "");
       const expenses = k.hasChi ? k.expenses : was?.expenses || 0;
       const r = applyOpening(b, { year: k.year, quarters: { [k.q]: { revenue, expenses } } }, todayVN(now));
       if (r.error || r.skipped?.length) throw new RefuseMutation(r);
+      if (zero) b.entries.find((e) => e.id === zero.id).date = zero.date;   // non l'ha ridetto: vale fino al giorno di prima
       const said = openingOf(b, k.year)[k.q];
       const sum = totals(b.entries, { year: k.year, q: k.q });
       const part = (word, key) => `${word} ${vndText(said[key])}` + (said[key] && sum[key] !== said[key] ? ` (cộng với ${vndText(sum[key] - said[key])} đã ghi trong sổ, cả quý là ${vndText(sum[key])})` : "");
@@ -1194,6 +1196,7 @@ async function linkZalo(uid, linkRes, lang) {
       (merged.both.length ? `⚠️ ${merged.both.join(", ")} vừa có số tự khai vừa có khoản đã ghi, đang cộng cả hai. Nếu số tự khai đã gồm các khoản đó, bạn khai lại quý đó (gõ "khai").\n` : "") +
       (others.length ? `Zalo này không còn nối với tài khoản ${others[0].name || others[0].phone} nữa; các khoản cũ vẫn ở đó.\n` : "") + "Từ giờ sổ trên Zalo và trên web là một.",
     `✅ Linked to the account ${acct?.name || phone}.\n` + (merged.moved ? `Moved ${merged.moved} entries from Zalo into your book.\n` : "") + (merged.kept.length ? `Self-declared ${merged.kept.join(", ")}: kept the web figures.\n` : "") +
+      (merged.both.length ? `⚠️ ${merged.both.join(", ")} has both a declared total and recorded entries, added together. If the declared total already includes them, declare that quarter again (type "khai").\n` : "") +
       (others.length ? `This Zalo is no longer linked to ${others[0].name || others[0].phone}; its entries stay there.\n` : "") + "From now on the Zalo and web books are one."));
   if (termsAccepted(books["u:" + phone])) await flushHeld(uid, l2);
 }
@@ -1376,7 +1379,7 @@ const anonEntries = (anonUid) => {
   return SANDBOX_UID.test(uid) && uid !== "demo" ? (books[uid]?.entries || []).filter((e) => !e.sample).length : 0;
 };
 async function adoptAnon(anonUid, phone) {
-  if (!anonEntries(anonUid)) return { ok: true, moved: 0, kept: [] };
+  if (!anonEntries(anonUid)) return { ok: true, moved: 0, kept: [], both: [] };
   const uid = String(anonUid);
   const out = await mergeBooksDurable(uid, "u:" + phone, (src, dst) => {
     const list = (src?.entries || []).filter((e) => !e.sample);
@@ -1385,7 +1388,7 @@ async function adoptAnon(anonUid, phone) {
     return addMissing(dst, list);
   });
   if (out.ok) sheetsQueue.touch("u:" + phone);
-  return out.ok ? { ok: true, ...out.result } : { ok: false, moved: 0, kept: [] };
+  return out.ok ? { ok: true, ...out.result } : { ok: false, moved: 0, kept: [], both: [] };
 }
 
 app.post("/api/auth/register", rateLimit({ windowMs: 15 * 60_000, max: 30, name: "register" }), async (req, res) => {
@@ -1419,9 +1422,9 @@ app.post("/api/auth/login", loginIpLimit, loginPhoneLimit, async (req, res) => {
   res.json({ ok: true, token: out.token, account: publicAccount(out.account), moved: 0, anonEntries: anonEntries(req.body?.anonUid) });
 });
 app.post("/api/auth/adopt", requireAuth, async (req, res) => {
-  const { ok, moved, kept } = await adoptAnon(req.body?.anonUid, req.phone);
+  const { ok, moved, kept, both } = await adoptAnon(req.body?.anonUid, req.phone);
   if (!ok) return res.status(503).json({ error: SAVE_FAIL_VI });
-  res.json({ ok: true, moved, kept });
+  res.json({ ok: true, moved, kept, both });
 });
 
 app.get("/api/auth/me", (req, res) =>
@@ -1550,8 +1553,9 @@ app.post("/api/claim", rateLimit({ windowMs: 15 * 60_000, max: 30, name: "claim"
   claimRegistry.markUsed(v.zaloId, hashClaimToken(claimToken));
   // Le prove fatte da anonimo entrano da sole solo in un account nuovo: in uno
   // che esiste già il login normale le propone (POST /api/auth/adopt).
-  const adopted = isNew ? (await adoptAnon(req.body?.anonUid, phone)).moved : 0;
-  res.json({ ok: true, token: out.token, account: publicAccount(acct), moved: merged.moved + adopted, kept: merged.kept, both: merged.both, anonEntries: anonEntries(req.body?.anonUid) });
+  const tried = isNew ? await adoptAnon(req.body?.anonUid, phone) : { moved: 0, kept: [], both: [] };
+  const all = (k) => [...new Set([...merged[k], ...tried[k]])];
+  res.json({ ok: true, token: out.token, account: publicAccount(acct), moved: merged.moved + tried.moved, kept: all("kept"), both: all("both"), anonEntries: anonEntries(req.body?.anonUid) });
 });
 
 // Gancio SOLO test (NODE_ENV=test): l'e2e non può leggere il messaggio Zalo
@@ -1684,6 +1688,7 @@ function ledgerPayload(uid, via = "web") {
     taxStatus: taxStatus(pic, { via }),
     filing: { kind: d.kind, quarter: d.firstDue?.q ?? q, deadline: d.firstDue?.deadline ?? d.deadline },
     tax: { vat: d.vat, pit: d.pit, total: d.total, exempt: d.exempt, rates: d.rates, known: d.taxKnown && d.categoryChosen },
+    categoryChosen: d.categoryChosen,
     deadline: { quarter: d.kind === "notice" ? String(year) : `Q${d.firstDue?.q ?? q}/${year}`, deadline: d.firstDue?.deadline ?? d.deadline },
     score: sosachScore(b, now),
   };
@@ -1979,6 +1984,8 @@ app.get("/api/agent/clients", requireAuth, (req, res) => {
       const tQ = totals(b.entries, { year, q });
       const tax = quarterlyTax(b.entries, b.profile.category, { year, q, now });
       const sh = b.profile.sheets;
+      // Oltre 1 tỷ con dei buchi: forse il trimestre di partenza era già questo.
+      const open = tax.exempt && tax.pic.status === "crossed" && unsure(tax.pic);
       return {
         phone: a.phone, name: b.profile.name || a.name || a.phone,
         category: b.profile.category,
@@ -1987,7 +1994,7 @@ app.get("/api/agent/clients", requireAuth, (req, res) => {
         // registrare — il cliente che l'đại lý deve chiamare PRIMA della
         // scadenza, non il giorno della scadenza.
         lastEntryAt: b.entries.reduce((m, e) => (String(e.date || "") > m ? e.date : m), "") || null,
-        quarterRevenue: tQ.revenue, quarterTax: tax.total, exempt: tax.exempt, taxKnown: tax.known && !!b.profile.categoryAt, yearStatus: tax.pic.status,
+        quarterRevenue: tQ.revenue, quarterTax: tax.total, exempt: tax.exempt && !open, taxKnown: tax.known && tradeChosen(b.profile) && !open, yearStatus: tax.pic.status,
         subActive: subActive(a),
         zaloLinked: !!a.zaloId,
         // Diagnostica Sheets SENZA url né secret: all'đại lý serve solo

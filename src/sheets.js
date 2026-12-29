@@ -57,7 +57,7 @@ export function buildSheetsPayload(book, { now = new Date() } = {}) {
     ["Chi", ...perQ.map((t) => t.expenses), yearT.expenses],
     ["Còn lại (thu − chi)", ...perQ.map((t) => t.net), yearT.net],
     [`Thuế tạm tính Q${decl.quarter}/${decl.year}`, "", "", "", "",
-      ["empty", "partial", "early"].includes(decl.yearStatus) || (decl.partial && decl.yearStatus !== "crossed") ? "chưa đủ số liệu" : decl.kind === "notice" || decl.firstDue ? 0 : !decl.categoryChosen ? "chưa chọn ngành" : decl.taxKnown ? decl.total : "hỏi đại lý thuế"],
+      ["empty", "partial", "early"].includes(decl.yearStatus) || (decl.partial && decl.yearStatus !== "crossed") || decl.unsure ? "chưa đủ số liệu" : decl.kind === "notice" || decl.firstDue ? 0 : !decl.categoryChosen ? "chưa chọn ngành" : decl.taxKnown ? decl.total : "hỏi đại lý thuế"],
     ["Dự kiến cả năm", "", "", "", "", (decl.partial ? null : decl.projection) ?? "chưa đủ số liệu"],
     [decl.kind === "notice" ? "Hạn thông báo doanh thu năm" : `Hạn nộp tờ khai quý ${decl.firstDue?.q ?? decl.quarter}`, "", "", "", "",
       decl.firstDue?.deadline ?? decl.deadline ?? ""],

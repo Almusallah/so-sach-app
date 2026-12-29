@@ -30,7 +30,7 @@ const I18N = {
   linking: { vi: "Đang kết nối…", en: "Linking…" },
   done: { vi: "Xong! Đang mở sổ của bạn…", en: "Done! Opening your book…" },
   moved: { vi: "Xong! {n} khoản đã vào sổ của tài khoản này.", en: "Done! Entries now in this account: {n}." },
-  kept: { vi: "Số tự khai {q} giữ theo sổ trên web.", en: "Self-declared {q}: kept the web figures." },
+  kept: { vi: "Số tự khai {q} giữ theo số đã có trong sổ.", en: "Self-declared {q}: kept the figures already in the book." },
   both: { vi: "⚠️ {q} vừa có số tự khai vừa có khoản đã ghi, đang cộng cả hai: bạn kiểm tra lại ở \"Mang sổ cũ sang\" nhé.", en: "⚠️ {q} has both a declared total and recorded entries, added together: please check it under \"Bring your old book\"." },
 };
 // Codici che uccidono il LINK. Gli altri errori (PIN, telefono, termini) si

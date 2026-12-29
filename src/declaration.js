@@ -46,7 +46,11 @@ function gaps(pic) {
 
 // Con trimestri vuoti prima del superamento, la soglia può essere stata
 // passata anche prima: il trimestre di partenza è "al più tardi".
-const unsure = (pic) => pic.missing.some((q) => q < pic.crossQ) || pic.late?.q < pic.crossQ;
+export const unsure = (pic) => pic.missing.some((q) => q < pic.crossQ) || pic.late?.q < pic.crossQ;
+
+// Il mestiere è stato scelto? I conti di prima non hanno la data della scelta,
+// ma un mestiere diverso da quello di base può venire solo dalla persona.
+export const tradeChosen = (p) => !!p.categoryAt || (!!p.category && p.category !== "services_goods");
 
 // La frase sullo stato fiscale dell'anno: UNA fonte per bot, sito e bozza.
 // `via`: sul sito si preme un pulsante, su Zalo si scrive un comando, e il
@@ -156,12 +160,12 @@ export function buildDeclaration(book, { year, q, now = new Date(), via = "zalo"
     category: { key: book.profile.category, vi: cat.vi, en: cat.en },
     revenue: t.revenue, expenses: t.expenses, net: t.net,
     yearRevenue: pic.revenue, yearExpenses: pic.expenses, yearStatus: pic.status, partial: pic.partial, since: pic.since, missing: pic.missing,
-    categoryChosen: !!book.profile.categoryAt,
+    categoryChosen: tradeChosen(book.profile),
     declaredRevenue: declaredRevenue(book.entries, { year: Y, q: Q }),
     yearDeclaredRevenue: declaredRevenue(book.entries, { year: Y }),
     projection: pic.projection,
     rates: tax.rates, vat: tax.vat, pit: tax.pit, pitCut: tax.pitCut, total: tax.total,
-    taxKnown, due: !beforeCrossing && !old, exempt: tax.exempt,
+    taxKnown, due: !beforeCrossing && !old, exempt: tax.exempt, unsure: beforeCrossing && unsure(pic),
     exemptNote: tax.exempt ? status.vi : null,
     notes,
     disclaimer: "Bản nháp do Sổ Sạch, công cụ thử nghiệm, soạn từ số liệu bạn ghi. Bạn chịu trách nhiệm kiểm tra trước khi nộp; nên hỏi lại đại lý thuế hoặc cơ quan thuế. / Draft prepared by Sổ Sạch, an experimental tool, from the figures you recorded. You are responsible for checking it before filing.",

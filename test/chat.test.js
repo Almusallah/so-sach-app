@@ -1,6 +1,9 @@
 // Conversazioni vere col server, orologio e Zalo finti: si leggono le RISPOSTE.
 import { test, before, after, describe } from "node:test";
 import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { startBot } from "./bot.mjs";
 
 const register = (b, phone, extra = {}) => b.api("/api/auth/register", { method: "POST",
@@ -551,6 +554,39 @@ describe("revisione: consenso, domande e correzioni", () => {
     assert.equal((await claim(second, "0911000042")).status, 200, "il link vale ancora");
   });
 
+  test("prove del browser in un conto: niente sparisce o si raddoppia in silenzio", async () => {
+    const trial = async (uid, q3) => {
+      const q = "?uid=" + uid, post = (path, body) => b.api(path + q, { method: "POST", body });
+      await post("/api/terms/accept", { version: (await b.api("/api/config")).body.terms.version });
+      if (q3) await post("/api/opening", { year: 2026, quarters: { 3: { revenue: q3 } } });
+      assert.equal((await post("/api/ledger", { type: "thu", amount: 90_000_000, date: "2026-11-10" })).status, 200);
+    };
+    await b.agree("tr"); await trial("wtrial1", 200_000_000);
+    const fresh = await claim(claimLink(await talk("tr", "khai quý 3/2026 thu 300tr", "khai quý 4/2026 thu 240tr", "menu")), "0911000044", { anonUid: "wtrial1" });
+    assert.deepEqual([fresh.status, fresh.body.moved, fresh.body.kept, fresh.body.both], [200, 3, ["quý 3/2026"], ["quý 4/2026"]]);
+    const token = (await register(b, "0911000045")).body.token;
+    await b.api("/api/opening", { method: "POST", token, body: { year: 2026, quarters: { 4: { revenue: 240_000_000 } } } });
+    await trial("wtrial2");
+    const adopt = () => b.api("/api/auth/adopt", { method: "POST", token, body: { anonUid: "wtrial2" } });
+    assert.deepEqual((await adopt()).body, { ok: true, moved: 1, kept: [], both: ["quý 4/2026"] });
+    assert.deepEqual((await adopt()).body, { ok: true, moved: 0, kept: [], both: [] });
+  });
+
+  test("collegando un conto in inglese, il trimestre contato due volte si dice anche lì", async () => {
+    for (const [lang, phone, want] of [["en", "0911000046", /⚠️ quý 4\/2026 has both a declared total and recorded entries/], ["vi", "0911000047", /⚠️ quý 4\/2026 vừa có số tự khai vừa có khoản đã ghi/]]) {
+      const token = (await register(b, phone)).body.token;
+      await b.api("/api/profile", { method: "POST", token, body: { lang } });
+      await b.api("/api/opening", { method: "POST", token, body: { year: 2026, quarters: { 4: { revenue: 240_000_000 } } } });
+      await b.agree("dbl" + lang); await talk("dbl" + lang, "thu 90tr ngày 10/11");
+      assert.match(await talk("dbl" + lang, (await b.api("/api/link/zalo-code", { method: "POST", token })).body.code), want);
+    }
+  });
+
+  test("khai con incassi e spese già nel libro: ogni totale sta accanto alla sua cifra", async () => {
+    await b.agree("side"); await talk("side", "thu 90tr ngày 10/11", "chi 30tr tiền hàng ngày 11/11", "khai quý 4/2026 thu 150tr chi 50tr");
+    assert.match(await talk("side", "khai quý 4/2026 chi 40tr"), /thu 150\.000\.000đ \(cộng với 90\.000\.000đ đã ghi trong sổ, cả quý là 240\.000\.000đ\), chi 40\.000\.000đ \(cộng với 30\.000\.000đ đã ghi trong sổ, cả quý là 70\.000\.000đ\)/);
+  });
+
   test("il campione non cambia il mestiere scelto, e il nome di prova segue nell'account", async () => {
     const q = "?uid=wchat10", post = (path, body) => b.api(path + q, { method: "POST", body });
     await post("/api/terms/accept", { version: (await b.api("/api/config")).body.terms.version });
@@ -563,6 +599,62 @@ describe("revisione: consenso, domande e correzioni", () => {
     const led = (await b.api("/api/ledger", { token })).body;
     assert.deepEqual([led.profile.name, led.profile.category, led.year.revenue], ["Quán Cô Ba", "distribution", 700_000]);
   });
+});
+
+// Il commercialista del cliente, e la riga che vede nell'elenco.
+const agentOf = async (b, client, phone) => {
+  const token = (await register(b, phone, { role: "agent" })).body.token;
+  const code = (await b.api("/api/auth/me", { token })).body.account.agentCode;
+  await b.api("/api/link-agent", { method: "POST", token: client, body: { code, confirm: true } });
+  return token;
+};
+const rowOf = async (b, token) => (await b.api("/api/agent/clients", { token })).body.clients[0];
+
+test("lo stesso libro da ottobre a gennaio: lo zero scade, il mestiere di prima resta", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "sosach-anno-")), file = join(dir, "ledger.json");
+  const at = async (now, port, talk) => { const b = await startBot({ now, port, env: { DATA_DIR: dir } }); try { await talk(b); } finally { await b.stop(); } };
+  try {
+    await at("2026-10-02T03:00:00Z", 3538, async (b) => {
+      await b.agree("z"); await b.agree("late");
+      for (const u of ["z", "late"]) for (const t of ["khai quý 1 thu 300tr quý 2 thu 300tr quý 3 thu 300tr", "khai quý 4/2026 thu 0"]) await b.say(u, t);
+      const owner = (await register(b, "0911000051")).body.token;
+      await b.api("/api/profile", { method: "POST", token: owner, body: { category: "distribution" } });
+      await agentOf(b, owner, "0911000052");
+    });
+    // un conto di quando la data della scelta non c'era ancora
+    const books = JSON.parse(readFileSync(file, "utf8"));
+    assert.ok(books["u:0911000051"].profile.categoryAt); delete books["u:0911000051"].profile.categoryAt;
+    writeFileSync(file, JSON.stringify(books));
+    await at("2027-01-05T03:00:00Z", 3539, async (b) => {
+      const r = await b.say("z", "sổ");
+      assert.match(r, /Sổ năm 2026 chưa có doanh thu quý 4/); assert.ok(!/không phải nộp thuế/.test(r), r);
+      // correggere le spese non rinnova lo zero, ridirlo sì
+      assert.match(await b.say("z", "khai quý 4/2026 chi 40tr"), /chưa có doanh thu quý 4/);
+      assert.match(await b.say("z", "khai quý 4/2026 thu 0"), /không phải nộp thuế/);
+      await b.say("late", "thu 5tr ngày 20/12/2026");
+      assert.match(await b.say("late", "sổ"), /quý 4 mới có số liệu từ 20\/12\/2026/);
+
+      const [owner, agent] = await Promise.all(["0911000051", "0911000052"].map(async (phone) => (await b.api("/api/auth/login", { method: "POST", body: { phone, pin: "246810" } })).body.token));
+      await b.api("/api/opening", { method: "POST", token: owner, body: { year: 2026, quarters: Object.fromEntries([1, 2, 3, 4].map((q) => [q, { revenue: 600_000_000 }])) } });
+      const row = await rowOf(b, agent);
+      assert.deepEqual([row.taxKnown, row.quarterTax], [true, 8_100_000]);
+      const led = (await b.api("/api/ledger", { token: owner })).body;
+      assert.deepEqual([led.categoryChosen, led.tax.known], [true, true]);
+    });
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("oltre 1 tỷ con un buco prima: il commercialista non legge «nessuna imposta»", async () => {
+  const b = await startBot({ now: "2027-04-20T03:00:00Z", port: 3538 });
+  try {
+    for (const [phone, first, want] of [["0911000053", "2027-02-20", [false, false]], ["0911000055", "2027-01-10", [true, true]]]) {
+      const token = (await register(b, phone)).body.token;
+      await b.api("/api/profile", { method: "POST", token, body: { category: "distribution" } });
+      for (const [date, amount] of [[first, 4e8], ["2027-03-20", 4e8], ["2027-04-20", 3e8]]) await b.api("/api/ledger", { method: "POST", token, body: { type: "thu", amount, date } });
+      const row = await rowOf(b, await agentOf(b, token, phone.replace(/.$/, (d) => +d + 1)));
+      assert.deepEqual([row.yearStatus, row.exempt, row.taxKnown], ["crossed", ...want], first);
+    }
+  } finally { await b.stop(); }
 });
 
 test("una chiave AI revocata si vede dallo stato, senza aspettare una foto", async () => {

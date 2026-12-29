@@ -111,6 +111,7 @@ const I18N = {
   ph_who: { vi: "Khách / nhà cung cấp", en: "Customer / supplier" },
   ph_desc: { vi: "Mô tả", en: "Description" },
   ph_name: { vi: "Tên hộ kinh doanh (ghi trên bản nháp)", en: "Business name (printed on the draft)" },
+  cat_none: { vi: "Chưa chọn", en: "Not chosen yet" },
   cat_label: { vi: "Ngành nghề (quyết định thuế suất)", en: "Business category (sets tax rates)" },
   add_btn: { vi: "Ghi vào sổ", en: "Record entry" },
   dash_title: { vi: " Tổng quan", en: " Overview" },
@@ -201,6 +202,7 @@ const I18N = {
   d_pit: { vi: "Thuế TNCN (thuế suất {r}%)", en: "TNCN / income tax (rate {r}%)" },
   d_pitcut: { vi: "đã giảm {n}", en: "after a {n} reduction" },
   d_tax: { vi: "Số thuế", en: "Tax amount" },
+  d_tax_trade: { vi: "Chưa chọn ngành nghề nên chưa tính", en: "Not worked out: no category chosen yet" },
   d_tax_unknown: { vi: "Chưa tính được, xem ghi chú bên dưới", en: "Not calculated, see the notes below" },
   d_tot: { vi: "TỔNG THUẾ (ƯỚC TÍNH)", en: "TOTAL TAX (ESTIMATE)" },
   d_agent: { vi: "Đại lý thuế của bạn", en: "Your tax agent" },
@@ -509,7 +511,9 @@ async function refresh() {
   if (!d.profile) return fail(d);
   // profilo
   if ($("#bizName") !== document.activeElement) $("#bizName").value = d.profile.name || "";
-  $("#category").value = d.profile.category;
+  // Oltre 1 tỷ e mestiere mai scelto: campo su "Chưa chọn", o confermare quello
+  // di base non sarebbe un cambio e non si salverebbe.
+  $("#category").value = d.filing?.kind === "quarterly" && !d.categoryChosen ? "" : d.profile.category;
 
   const y = Number(d.year.label);
   $("#cards").innerHTML = `
@@ -676,17 +680,19 @@ async function openDeclaration(base) {
     const rows = [
       row(T("d_made"), escHtml(dmy(d.generatedAt))),
       row(T("d_taxpayer"), `<b>${escHtml(d.taxpayer)}</b>${d.client ? ` (${escHtml(d.client.phone)})` : ""}`),
-      row(T("d_cat"), escHtml(L(d.category))),
+      row(T("d_cat"), notice || d.categoryChosen ? escHtml(L(d.category)) : T("cat_none")),
       notice ? row(T("d_year_rev", { y: Number(d.year) }), `<b>${vnd(d.yearRevenue ?? d.revenue)}</b>`)
         : row(T("d_rev"), `<b>${vnd(d.revenue)}</b>`),
     ];
     const declared = notice ? d.yearDeclaredRevenue ?? d.declaredRevenue : d.declaredRevenue;
     if (declared) rows.push(row(T("d_declared"), vnd(declared)));
-    if (!notice && due && d.taxKnown) rows.push(
+    // L'aliquota dipende dal mestiere: finché non è scelto, nessuna cifra.
+    const taxed = d.taxKnown && d.categoryChosen;
+    if (!notice && due && taxed) rows.push(
       row(T("d_vat", { r: pct(d.rates.vat) }), vnd(d.vat)),
       row(T("d_pit", { r: pct(d.rates.pit) }), vnd(d.pit) + (d.pitCut > 0 ? `<div class="cut">${T("d_pitcut", { n: vnd(d.pitCut) })}</div>` : "")),
       row(T("d_tot"), vnd(d.total), "tot"));
-    if (!notice && due && !d.taxKnown) rows.push(row(T("d_tax"), T("d_tax_unknown")));
+    if (!notice && due && !taxed) rows.push(row(T("d_tax"), T(d.taxKnown ? "d_tax_trade" : "d_tax_unknown")));
     if (due && d.deadline) rows.push(row(T("d_due"), `<b>${escHtml(dmy(d.deadline))}</b>`));
 
     showModal(`
@@ -779,7 +785,7 @@ const getConfig = () => (configAsk ||= api("/api/config").then(
 
 function fillCategories() {
   const sel = $("#category"), cur = sel.value;
-  sel.innerHTML = Object.entries(CONFIG.categories)
+  sel.innerHTML = `<option value="" hidden>${T("cat_none")}</option>` + Object.entries(CONFIG.categories)
     .map(([k, c]) => `<option value="${escHtml(k)}">${escHtml(L(c))} (${pct(c.vat)}% + ${pct(c.pit)}%)</option>`).join("");
   if (cur) sel.value = cur;
 }

@@ -122,14 +122,17 @@ const qEnd = (year, q) => new Date(Date.UTC(year, q * 3, 0)).toISOString().slice
 function coverage(entries, Y, today) {
   const cur = +today.slice(0, 4), closed = Y < cur;
   const last = closed ? 4 : Y === cur ? qOf(+today.slice(5, 7)) : 0;
-  const live = {}, declared = {};
+  const live = {}, declared = {}, zeroOn = {};
   for (const e of entries) {
     const p = partsOf(e.date);
     if (!p || p.year !== Y || e.type !== "thu") continue;
     const q = qOf(p.month), d = ymd(e.date);
-    if (e.provenance === "declared") declared[q] = (declared[q] || 0) + e.amount;
+    if (e.provenance === "declared") { declared[q] = (declared[q] || 0) + e.amount; if (!e.amount) zeroOn[q] = d; }
     else if (!live[q] || d < live[q]) live[q] = d;
   }
+  // Uno zero vale fino al giorno in cui è stato detto (la data della voce): dopo
+  // un mese senza notizie di quel trimestre non si sa più niente.
+  for (const q in zeroOn) if (declared[q] === 0 && daysBetween(zeroOn[q], live[q] || (!closed && +q === last ? today : qEnd(Y, +q))) > 31) delete declared[q];
   const known = (q) => !!live[q] || declared[q] !== undefined;
   const noSales = (q) => declared[q] === 0 && !live[q];      // "in quel trimestre non vendevo"
   const elapsed = [1, 2, 3, 4].slice(0, last);

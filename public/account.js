@@ -185,7 +185,8 @@ function _json(o) {
     const r = await postJson("/api/auth/adopt", { anonUid });
     if (!r.ok) return fail(r);
     const said = [r.moved > 0 && movedText(r.moved),
-      r.kept?.length && t(`Số tự khai ${r.kept.join(", ")} giữ theo sổ của tài khoản.`, `Self-declared ${r.kept.join(", ")}: kept the account's figures.`)].filter(Boolean).join(" ");
+      r.kept?.length && t(`Số tự khai ${r.kept.join(", ")} giữ theo sổ của tài khoản.`, `Self-declared ${r.kept.join(", ")}: kept the account's figures.`),
+      r.both?.length && t(`⚠️ ${r.both.join(", ")} vừa có số tự khai vừa có khoản đã ghi, đang cộng cả hai: bạn kiểm tra lại ở "Mang sổ cũ sang" nhé.`, `⚠️ ${r.both.join(", ")} has both a declared total and recorded entries, added together: please check it under "Bring your old book".`)].filter(Boolean).join(" ");
     if (said) toast(said);
     refresh();
   }

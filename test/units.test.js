@@ -1220,7 +1220,8 @@ test('nudge cablato in "quý" e "sổ": appare solo con MEINVOICE_REF_CODE', () 
 import { parseKhaiList, parseQuarterTotal, totalOf, parseCorrection } from "../src/commands.js";
 const DEC29 = new Date("2026-12-29T03:00:00Z");
 const thu = (date, amount, extra = {}) => ({ id: date + amount, type: "thu", amount, date, provenance: "manual", ...extra });
-const saldo = (q, amount, y = 2026) => thu(`${y}-${String(q * 3 - 2).padStart(2, "0")}-15`, amount, { provenance: "declared" });
+// come openingDate(): il saldo di un trimestre passato è datato alla sua fine
+const saldo = (q, amount, y = 2026) => thu(`${y}-${String(q * 3).padStart(2, "0")}-28`, amount, { provenance: "declared" });
 const statusOf = (entries, now = DEC29, year) => yearPicture(entries, { now, year }).status;
 
 test("yearPicture: una spesa di gennaio non copre l'anno", () => {
@@ -1311,6 +1312,28 @@ test("lo zero nel trimestre in corso si salva, e il ritmo parte dalla prima vend
   assert.equal(statusOf([saldo(1, 0, 2027)], new Date("2027-03-20T03:00:00Z")), "empty", "un solo zero non è una stima");
 });
 
+test("uno zero detto a inizio trimestre non copre il trimestre intero", () => {
+  const book = (q123, sale) => {
+    const b = { profile: {}, entries: [] };
+    applyOpening(b, { year: 2026, quarters: { 1: { revenue: q123 }, 2: { revenue: q123 }, 3: { revenue: q123 }, 4: { revenue: "0" } } }, "2026-10-02");
+    if (sale) b.entries.push(thu(sale, 5_000_000));
+    return b;
+  };
+  const says = (b, now) => taxStatus(yearPicture(b.entries, { year: 2026, now: new Date(now) })).vi;
+  const quiet = book(320_000_000), late = book(300_000_000, "2026-12-20");
+  assert.equal(yearPicture(quiet.entries, { now: new Date("2026-10-20T03:00:00Z") }).missing.length, 0, "detto da poco: vale");
+  for (const now of ["2026-12-29T03:00:00Z", "2027-01-05T03:00:00Z"]) {
+    assert.match(says(quiet, now), /^Sổ năm 2026 chưa có doanh thu quý 4\./, now);
+    assert.match(says(late, now), /quý 4 mới có số liệu từ 20\/12\/2026\. Thiếu số/, now);
+    for (const b of [quiet, late]) assert.ok(!/không phải nộp thuế/.test(says(b, now)), now);
+  }
+  // ridetto a gennaio copre tutto il trimestre: nessuno resta bloccato
+  applyOpening(quiet, { year: 2026, quarters: { 4: { revenue: "0" } } }, "2027-01-05");
+  assert.match(says(quiet, "2027-01-05T03:00:00Z"), /không phải nộp thuế/);
+  // e chi apre davvero entro un mese dallo zero tiene il verdetto
+  assert.ok(!yearPicture(book(150_000_000, "2026-10-25").entries, { now: DEC29 }).partial);
+});
+
 test("frasi vere tutto l'anno: gennaio con dei buchi, un negozio di dicembre, il 2025", () => {
   const jan = taxStatus(yearPicture([saldo(2, 330_000_000), saldo(3, 330_000_000), saldo(4, 330_000_000)], { year: 2026, now: JAN5 }));
   assert.ok(!/Dù trên hay dưới/.test(jan.vi)); assert.match(jan.vi, /vượt 1 tỷ từ quý trước đó thì hạn của quý đó sớm hơn/);
@@ -1322,12 +1345,55 @@ test("frasi vere tutto l'anno: gennaio con dei buchi, un negozio di dicembre, il
 
 test("foglio Google: niente 0 dove il bot dice che i dati non bastano", async () => {
   const { buildSheetsPayload } = await import("../src/sheets.js");
-  const cell = (entries, profile = { category: "distribution", categoryAt: "x" }) =>
-    JSON.stringify(buildSheetsPayload({ profile, entries }, { now: DEC29 })).match(/Thuế tạm tính[^\]]*?,([^,\]]+)\]/)[1];
+  const cell = (entries, profile = { category: "distribution", categoryAt: "x" }, now = DEC29) =>
+    JSON.stringify(buildSheetsPayload({ profile, entries }, { now })).match(/Thuế tạm tính[^\]]*?,([^,\]]+)\]/)[1];
   assert.equal(cell([saldo(1, 2e8), saldo(3, 2e8), saldo(4, 2e8)]), '"chưa đủ số liệu"');
   assert.equal(cell([1, 2, 3, 4].map((q) => saldo(q, 2e8))), "0");
   assert.equal(cell([1, 2, 3, 4].map((q) => saldo(q, 6e8)), { category: "services_goods" }), '"chưa chọn ngành"');
   assert.equal(cell([1, 2, 3, 4].map((q) => saldo(q, 6e8))), "8100000");
+  // conti di prima della data di scelta: un mestiere non di base è stato scelto
+  assert.equal(cell([1, 2, 3, 4].map((q) => saldo(q, 6e8)), { category: "distribution" }), "8100000");
+  // oltre 1 tỷ ad aprile con un buco a gennaio: il Q1 potrebbe già essere quello buono
+  const apr = new Date("2027-04-20T03:00:00Z"), spring = [thu("2027-03-20", 4e8), thu("2027-04-20", 3e8)];
+  assert.equal(cell([thu("2027-02-20", 4e8), ...spring], undefined, apr), '"chưa đủ số liệu"');
+  assert.equal(cell([thu("2027-01-10", 4e8), ...spring], undefined, apr), "0");
+});
+
+// Una funzione delle pagine, col suo sorgente vero e il resto finto.
+const pageFn = (file, from, to, name, stubs) => {
+  const src = readFileSync(new URL("../public/" + file, import.meta.url), "utf8"), a = src.indexOf(from), z = src.indexOf(to, a);
+  assert.ok(a >= 0 && z > a, `${file}: ${name} non trovata`);
+  return new Function(...Object.keys(stubs), `${src.slice(a, z)}\nreturn ${name};`)(...Object.values(stubs));
+};
+
+test("bozza sul sito: senza mestiere scelto nessuna imposta, e si dice perché", async () => {
+  const entries = [1, 2, 3, 4].map((q) => saldo(q, 600_000_000));
+  const draft = async (profile) => {
+    let html = "";
+    await pageFn("app.js", "const pct =", "// ---- Số dư đầu kỳ", "openDeclaration", {
+      api: async () => buildDeclaration({ profile, entries }, { now: DEC29, via: "web" }), Q: "?uid=x", LANG: "vi", T: (k) => `{${k}}`, L: (o) => o.vi,
+      vnd: (n) => n + "đ", dmy: String, escHtml: String, fail: assert.fail, showModal: (h) => { html = h; }, closeModal() {}, window: {}, $: () => ({ addEventListener() {} }),
+    })();
+    return html;
+  };
+  const none = await draft({ category: "services_goods" });
+  assert.match(none, /\{d_cat\}<\/td><td>\{cat_none\}[\s\S]*\{d_tax\}<\/td><td>\{d_tax_trade\}/);
+  assert.ok(!/d_vat|d_pit|d_tot|24300000/.test(none), none);
+  assert.match(await draft({ category: "distribution", categoryAt: "x" }), /\{d_tot\}<\/td><td>8100000đ/);
+  const app = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+  for (const k of ["d_tax_trade", "cat_none"]) assert.match(app, new RegExp(`  ${k}: \\{ vi: "[^"]+", en: "[^"]+" \\}`), k);
+});
+
+test("portando le prove nel conto si dice se un trimestre è contato due volte", async () => {
+  const adopt = async (reply) => {
+    let said = "";
+    await pageFn("account.js", "const movedText", "// ---- Đại lý thuế: collegare", "adoptTrial", {
+      t: (vi) => vi, confirmModal: async () => true, postJson: async () => reply, anonUid: "x", fail: assert.fail, toast: (s) => { said = s; }, refresh() {},
+    })(1);
+    return said;
+  };
+  assert.match(await adopt({ ok: true, moved: 1, kept: [], both: ["quý 4/2026"] }), /⚠️ quý 4\/2026 vừa có số tự khai vừa có khoản đã ghi/);
+  assert.ok(!/⚠️/.test(await adopt({ ok: true, moved: 1, kept: [], both: [] })));
 });
 
 test("i codici di collegamento hanno sempre una cifra e una lettera", async () => {
