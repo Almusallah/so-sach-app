@@ -47,7 +47,7 @@ export function verifyToken(token) {
 export function register({ phone: rawPhone, pin, role = "ho", name = "", agentCode = "" }) {
   const phone = normalizePhone(rawPhone);
   if (!phone) return { error: "Số điện thoại không hợp lệ (VD: 0901234567)." };
-  if (!/^\d{4,8}$/.test(String(pin || ""))) return { error: "Mã PIN phải là 4–8 chữ số." };
+  if (!/^\d{6,8}$/.test(String(pin || ""))) return { error: "Mã PIN phải có 6 đến 8 chữ số." };
   if (accounts[phone]) return { error: "Số này đã đăng ký — hãy đăng nhập." };
   if (!["ho", "agent"].includes(role)) role = "ho";
 
@@ -68,14 +68,18 @@ export function register({ phone: rawPhone, pin, role = "ho", name = "", agentCo
   return { account: acct, token: makeToken(phone) };
 }
 
+// L'hash si calcola anche per un account che non esiste: il tempo di risposta
+// non deve rivelare quali numeri sono registrati.
+export function checkPin(acct, pin) {
+  if (!/^\d{4,8}$/.test(String(pin || ""))) return false;
+  const got = hashPin(pin, acct?.salt || "sosach-login-placeholder");
+  return !!acct && crypto.timingSafeEqual(Buffer.from(got, "hex"), Buffer.from(acct.pinHash, "hex"));
+}
+
 export function login({ phone: rawPhone, pin }) {
   const phone = normalizePhone(rawPhone);
   const acct = phone && accounts[phone];
-  const failure = { error: "Số điện thoại hoặc mã PIN không đúng." };
-  if (!/^\d{4,8}$/.test(String(pin || ""))) return failure;
-  // Hash even for unknown accounts to avoid exposing account existence through timing.
-  const got = hashPin(pin, acct?.salt || "sosach-login-placeholder");
-  if (!acct || !crypto.timingSafeEqual(Buffer.from(got, "hex"), Buffer.from(acct.pinHash, "hex"))) return failure;
+  if (!checkPin(acct, pin)) return { error: "Số điện thoại hoặc mã PIN không đúng." };
   return { account: acct, token: makeToken(phone) };
 }
 
@@ -144,10 +148,11 @@ export function authOptional(req, _res, next) {
   const token = h.startsWith("Bearer ") ? h.slice(7) : null;
   const phone = token ? verifyToken(token) : null;
   if (phone) { req.phone = phone; req.account = accounts[phone]; }
+  else if (token) req.badToken = true;
   next();
 }
 
 export function requireAuth(req, res, next) {
-  if (!req.account) return res.status(401).json({ error: "Cần đăng nhập." });
+  if (!req.account) return res.status(401).json({ code: "login_required", error: "Bạn cần đăng nhập." });
   next();
 }

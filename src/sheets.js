@@ -6,7 +6,7 @@
 //  Il fetch e le rotte stanno in server.js — così questo file si testa senza
 //  accendere un server e senza mai parlare con Google.
 // ============================================================================
-import { totals, quarterOf, partsOf } from "./tax.js";
+import { totals, duePeriod, partsOf } from "./tax.js";
 import { buildDeclaration } from "./declaration.js";
 import { todayVN } from "./vndate.js";
 
@@ -46,7 +46,7 @@ export function buildSheetsPayload(book, { now = new Date() } = {}) {
                  e.counterparty || "", e.description || "", e.source || "", e.provenance || ""]);
   }
 
-  const { year } = quarterOf(now);
+  const { year } = duePeriod(now);   // a gennaio il riepilogo utile è l'anno da chiudere
   const perQ = [1, 2, 3, 4].map((q) => totals(entries, { year, q }));
   const yearT = totals(entries, { year });
   const decl = buildDeclaration(book, { now });
@@ -55,10 +55,10 @@ export function buildSheetsPayload(book, { now = new Date() } = {}) {
     ["", "Q1", "Q2", "Q3", "Q4", `Năm ${year}`],
     ["Thu", ...perQ.map((t) => t.revenue), yearT.revenue],
     ["Chi", ...perQ.map((t) => t.expenses), yearT.expenses],
-    ["Lãi gộp", ...perQ.map((t) => t.net), yearT.net],
-    ["Thuế tạm tính (quý hiện tại)", "", "", "", "", decl.total],
+    ["Còn lại (thu − chi)", ...perQ.map((t) => t.net), yearT.net],
+    [`Thuế tạm tính Q${decl.quarter}/${decl.year}`, "", "", "", "", decl.taxKnown ? decl.total : "hỏi đại lý thuế"],
     ["Dự kiến cả năm", "", "", "", "", decl.projection],
-    ["Hạn nộp tờ khai", "", "", "", "", decl.deadline],
+    [decl.kind === "notice" ? "Hạn thông báo doanh thu năm" : "Hạn nộp tờ khai", "", "", "", "", decl.deadline],
     ["Cập nhật", "", "", "", "", todayVN(now)],
   ];
 

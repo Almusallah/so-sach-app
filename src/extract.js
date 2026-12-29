@@ -25,6 +25,7 @@ async function extractWithClaude(imageBase64, mediaType) {
   const today = todayVN();
   const res = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
+    signal: AbortSignal.timeout(30_000),
     headers: {
       "x-api-key": API_KEY,
       "anthropic-version": "2023-06-01",

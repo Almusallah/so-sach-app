@@ -40,6 +40,12 @@ export function makePendingStore({ ttlMs = DEFAULT_TTL_MS, now = Date.now } = {}
       return now() - rec.at > ttlMs ? null : rec.value;
     },
 
+    // C'è una proposta viva? Senza consumarla.
+    has(uid) {
+      const rec = map.get(uid);
+      return !!rec && now() - rec.at <= ttlMs;
+    },
+
     // Solo per test e diagnostica.
     size() {
       return map.size;

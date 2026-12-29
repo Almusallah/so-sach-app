@@ -65,7 +65,7 @@ export const COMMANDS = [
   {
     key: "fix", pattern: true, match: ["sua", "xoa", "sua lai", "undo", "delete", "fix"], icon: "✏️",
     label_vi: 'Gõ "sửa"',
-    desc_vi: "xoá bút toán vừa ghi nếu sai, rồi gửi lại",
+    desc_vi: "xoá khoản vừa ghi nếu sai, rồi gửi lại",
     label_en: 'Type "undo"',
     desc_en: "deletes the last entry if it's wrong, then resend it",
   },
@@ -77,20 +77,20 @@ export const COMMANDS = [
     desc_en: "started mid-year? declare past quarters (Vietnamese syntax)",
   },
   {
-    key: "quarter", match: ["quy", "quy nay", "thue", "quarter", "q3", "tax"], icon: "📊",
+    key: "quarter", match: ["quy", "quy nay", "thue", "quarter", "tax"], icon: "📊",
     label_vi: 'Gõ "quý"',
-    desc_vi: "thu chi quý này, thuế tạm tính và hạn nộp tờ khai",
+    desc_vi: "thu chi trong quý và việc cần làm về thuế (quý cũ: gõ \"quý 4/2026\")",
     label_en: 'Type "quarter"',
-    desc_en: "this quarter's totals, provisional tax and the tờ khai deadline",
+    desc_en: "the quarter's totals and what to do about tax (older: \"quarter 4/2026\")",
   },
   {
     // "so nam nay": l'etichetta del pulsante OA "📒 Sổ năm nay" post-normalize
     // — il Thanh menu manda il testo dell'etichetta, e deve instradare qui.
     key: "year", match: ["so", "so sach", "so nam nay", "tong ket", "year", "book", "summary"], icon: "📒",
     label_vi: 'Gõ "sổ"',
-    desc_vi: "tổng kết cả năm và khoảng cách tới ngưỡng 1 tỷ",
+    desc_vi: "tổng kết cả năm (năm cũ: gõ \"sổ 2026\")",
     label_en: 'Type "year"',
-    desc_en: "full-year summary and distance to the 1 tỷ threshold",
+    desc_en: "full-year summary (older: \"year 2026\")",
   },
   {
     key: "menu", match: ["menu", "giup", "help", "?", "huong dan", "lam gi", "commands", "start"], icon: "📋",
@@ -132,7 +132,7 @@ const MONEY_WORDS = new Set(["thu", "chi", "mua", "ban", "dt", "cp"]);
 // come seconda cintura di sicurezza, non costano niente. Forme POST-normalize,
 // verificate una a una contro withinOneEdit. I collisori del solo "menu"
 // ("giữ", "mến") non servono qui: il testo sconosciuto riceve comunque il menu.
-const VN_STOP_WORDS = new Set([
+const VN_STOP_WORDS = new Set(["huy", 
   "qua",                                                    // quà/quá/qua → "quy" (oggi salvato dal pareggio con "sua"; qui per robustezza)
   "cua", "bua", "vua", "dua", "hoa", "toa", "xua", "xoay",  // của/bữa/vừa/dưa·đùa/hoa/toà/xưa/xoay → "sua"/"xoa" (fix: CANCELLA)
   "thua", "the", "tai",                                     // thưa/thua/thế/tài·tai → "thue"/"tax" (quarter)
@@ -201,16 +201,43 @@ export function parseKhaiCommand(raw) {
   const n = normalize(raw).replace(/\s+/g, " ");
   if (n !== "khai" && !n.startsWith("khai ")) return null;
   if (n === "khai") return { help: true };
-  const m = /^khai quy ?(\d+) thu (.+?)(?: chi (.+))?$/.exec(n);
+  const m = /^khai quy ?(\d+)(?:[ /.-]+(?:nam )?(20\d\d))? thu (.+?)(?: chi (.+))?$/.exec(n);
   if (!m) return { help: true };
   // dopo normalize "0đ" è "0d": lo 0 esplicito si riconosce prima di parseAmount
   const amt = (s) => (/^0+ ?(d|vnd)?$/.test(s) ? 0 : parseAmount(s));
-  const q = Number(m[1]);
-  const revenue = amt(m[2]);
-  const hasChi = m[3] !== undefined;
-  const expenses = hasChi ? amt(m[3]) : 0;
+  const revenue = amt(m[3]);
+  const hasChi = m[4] !== undefined;
+  const expenses = hasChi ? amt(m[4]) : 0;
   if (revenue === null || expenses === null) return { help: true };
-  return { q, revenue, expenses, hasChi };
+  return { q: Number(m[1]), ...(m[2] ? { year: Number(m[2]) } : {}), revenue, expenses, hasChi };
+}
+
+// "quý 4", "quý 4/2026", "quý trước", "sổ 2026", "năm ngoái": un periodo
+// preciso. A gennaio è ciò che serve: l'anno da chiudere è quello finito.
+export function parsePeriod(raw, { year, q }) {
+  const n = normalize(raw);
+  if (/^(quy|ky) truoc$|^last quarter$/.test(n)) return q === 1 ? { cmd: "quarter", year: year - 1, q: 4 } : { cmd: "quarter", year, q: q - 1 };
+  if (/^((so|tong ket) )?(nam (ngoai|truoc))$|^last year$/.test(n)) return { cmd: "year", year: year - 1 };
+  let m = /^(?:quy|q|quarter) ?([1-4])(?:[ /.-]*(?:nam )?(20\d\d))?$/.exec(n);
+  if (m) {
+    const Q = Number(m[1]);
+    // un trimestre che deve ancora arrivare è quello dell'anno scorso
+    return { cmd: "quarter", q: Q, year: m[2] ? Number(m[2]) : Q > q ? year - 1 : year };
+  }
+  m = /^(?:so|nam|so nam|tong ket|tong ket nam|year|book) ?(20\d\d)$/.exec(n);
+  return m ? { cmd: "year", year: Number(m[1]) } : null;
+}
+
+// Il primo contatto: chi ha il libro vuoto non ha bisogno di otto comandi e di
+// un riepilogo di zeri, ma di UN esempio da copiare.
+export function firstStepText(lang = "vi") {
+  return lang === "en"
+    ? "📒 Your book is still empty. Try one now:\n\n" +
+      "• type \"thu 500k\" for a sale\n• type \"chi 200k rau\" for a purchase\n• or send a photo of a receipt\n\n" +
+      "Sổ Sạch is an experiment and it's free. Type \"menu\" to see everything, or just ask me."
+    : "📒 Sổ của bạn còn trống. Thử ghi một khoản nhé:\n\n" +
+      "• gõ \"thu 500k\" khi bán được hàng\n• gõ \"chi 200k rau\" khi mua hàng\n• hoặc gửi ảnh hoá đơn\n\n" +
+      "Sổ Sạch đang thử nghiệm và miễn phí. Gõ \"menu\" để xem hết, hoặc cứ hỏi mình.";
 }
 
 // Il menu nella lingua del profilo. I comandi vietnamiti restano validi anche
@@ -224,7 +251,7 @@ export function menuText({ linked = false, lang = "vi" } = {}) {
   const asking = COMMANDS.filter((c) => !c.pattern).map(line).join("\n");
   if (en) {
     return (
-      "📋 What Sổ Sạch can do\n\n" +
+      "📋 What Sổ Sạch can do (experimental, free)\n\n" +
       "RECORD\n" + doing + "\n\n" +
       "REVIEW\n" + asking +
       "\n\n🌐 Gõ \"tiếng việt\" để dùng tiếng Việt." +
@@ -234,7 +261,7 @@ export function menuText({ linked = false, lang = "vi" } = {}) {
     );
   }
   return (
-    "📋 Sổ Sạch làm được gì\n\n" +
+    "📋 Sổ Sạch làm được gì (đang thử nghiệm, miễn phí)\n\n" +
     "GHI SỔ\n" + doing + "\n\n" +
     "XEM LẠI\n" + asking +
     "\n\n🌐 Type \"english\" for English." +

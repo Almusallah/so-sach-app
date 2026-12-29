@@ -12,7 +12,7 @@
 //  Deterministico (PRNG seminato): la stessa giornata mostra sempre gli stessi
 //  numeri, così una demo non cambia sotto gli occhi di chi guarda.
 // ============================================================================
-import { totals, projectAnnual, quarterlyTax, quarterOf, CATEGORIES } from "./tax.js";
+import { totals, yearPicture, quarterlyTax, duePeriod, partsOf, CATEGORIES } from "./tax.js";
 import { sosachScore } from "./score.js";
 
 // LCG deterministico — Math.random() renderebbe la demo instabile a ogni reload.
@@ -82,20 +82,22 @@ function buildEntries(c, seed, now) {
 
 let CACHE = null;   // { day, payload } — ricalcola una volta al giorno
 
-export function demoAgency(now = new Date()) {
+export function demoAgency(real = new Date()) {
+  // A gennaio l'anno nuovo è vuoto: la vetrina mostra l'anno appena chiuso.
+  const p = partsOf(real);
+  const now = p.month === 1 ? new Date(Date.UTC(p.year - 1, 11, 31, 5)) : real;
   const day = now.toISOString().slice(0, 10);
   if (CACHE && CACHE.day === day) return CACHE.payload;
 
-  const year = now.getFullYear();
-  const { q } = quarterOf(now);
+  const { q, year } = duePeriod(now);
 
   const clients = CLIENTS.map((c, i) => {
     const entries = buildEntries(c, 7919 + i * 104729, now);
     const book = { profile: { name: c.name, category: c.cat }, entries };
     const tQ = totals(entries, { year, q });
     const tY = totals(entries, { year });
-    const projection = projectAnnual(tY.revenue, now);
-    const tax = quarterlyTax(tQ.revenue, c.cat, projection);   // motore fiscale vero
+    const { projection } = yearPicture(entries, { year, now });
+    const tax = quarterlyTax(entries, c.cat, { year, q, now });   // motore fiscale vero
     const sc = sosachScore(book, now);                          // motore punteggio vero
     return {
       name: c.name,

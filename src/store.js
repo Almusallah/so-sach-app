@@ -47,6 +47,9 @@ export async function initStore(dataDir) {
         query_timeout: 4000,
         statement_timeout: 4000,
       });
+      // Senza ascoltatore, una connessione caduta a riposo (riavvio del DB)
+      // è un evento "error" non gestito: spegneva il server.
+      pool.on("error", (e) => console.error("store: connessione Postgres persa:", e.message));
       await pool.query(`CREATE TABLE IF NOT EXISTS docs (
         kind text NOT NULL, key text NOT NULL, doc jsonb NOT NULL,
         updated_at timestamptz DEFAULT now(), PRIMARY KEY (kind, key))`);
@@ -290,9 +293,23 @@ export function persistLead(phone) {
 }
 // await-abile: il refresh token Zalo va persistito PRIMA di essere usato, o un
 // crash nel mezzo lascia in DB una catena di token già invalidata da Zalo.
+// Con i tentativi: qui passa il refresh_token monouso di Zalo, e perderlo per
+// un singhiozzo del database scollega il bot per sempre.
 export async function persistSetting(key) {
   if (mode === "json") writeFileSync(FILE_SETTINGS(), JSON.stringify(settings, null, 2));
-  else await upsert("setting", key, settings[key]);
+  else await withRetry(() => upsert("setting", key, settings[key]));
+}
+
+export function removeAccount(phone) {
+  return enqueue("account:" + phone, async () => {
+    delete accounts[phone]; delete leads[phone];
+    if (mode === "postgres" && pool) {
+      await withRetry(() => pool.query("DELETE FROM docs WHERE kind IN ('account','lead') AND key=$1", [phone]));
+    } else if (mode === "json") {
+      writeFileSync(FILE_ACCTS(), JSON.stringify(accounts, null, 2));
+      writeFileSync(FILE_LEADS(), JSON.stringify(leads, null, 2));
+    }
+  });
 }
 
 export function getBook(uid) {

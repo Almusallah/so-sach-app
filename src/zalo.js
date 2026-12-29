@@ -15,6 +15,8 @@
 import { createHash } from "node:crypto";
 import { getAccessToken, tokenStatus } from "./zalo_token.js";
 import { thresholdStatus } from "./tax.js";
+import { vnDate } from "./vndate.js";
+import { taxStatus } from "./declaration.js";
 
 // Accetta il nome nuovo e, per compatibilità, quello vecchio.
 const OA_SECRET = process.env.ZALO_OA_SECRET_KEY || process.env.ZALO_APP_SECRET || null;
@@ -71,14 +73,24 @@ export function verifyWebhook(rawBody, timestamp, mac) {
 // senza questo un token invalidato lato Zalo prima della scadenza attesa
 // farebbe fallire il messaggio in silenzio.
 async function post(path, payload, token) {
-  const res = await fetch(`${API}${path}`, {
-    method: "POST",
-    headers: { access_token: token, "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-  const data = await res.json().catch(() => ({}));
-  return { httpOk: res.ok, data };
+  // Un singhiozzo di rete dopo una scrittura lasciava la persona senza
+  // conferma, e la voce veniva registrata due volte: si riprova.
+  for (let i = 0; ; i++) {
+    try {
+      const res = await fetch(`${API}${path}`, {
+        method: "POST",
+        headers: { access_token: token, "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (res.status < 500 || i >= 2) return { httpOk: res.ok, data: await res.json().catch(() => ({})) };
+    } catch (e) {
+      if (i >= 2) return { httpOk: false, data: { error: "network", message: e.name } };
+    }
+    await new Promise((r) => setTimeout(r, 700 * (i + 1)));
+  }
 }
+export const sendHealth = { lastError: null };
 
 // Zalo notifica anche i messaggi che partono dall'OA (evento oa_send_text):
 // sia i nostri, sia quelli che Yuri scrive a mano dalla chat. Per distinguere
@@ -114,6 +126,7 @@ export async function sendText(userId, text) {
   // Un fallimento d'invio non deve restare invisibile: è il modo in cui il
   // pilota muore senza che nessuno se ne accorga.
   if (!ok) console.error("zalo sendText failed:", JSON.stringify(data).slice(0, 200));
+  sendHealth.lastError = ok ? null : { at: new Date().toISOString(), error: String(data?.error ?? "?") };
   return { ok, data };
 }
 
@@ -133,7 +146,7 @@ function sniffMediaType(buf) {
 }
 
 export async function fetchImageBase64(url) {
-  const res = await fetch(url);
+  const res = await fetch(url, { signal: AbortSignal.timeout(15_000) });
   if (!res.ok) throw new Error(`zalo image ${res.status}`);
   const buf = Buffer.from(await res.arrayBuffer());
   const declared = (res.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
@@ -151,10 +164,7 @@ export async function fetchImageBase64(url) {
 // Formatta la conferma voce per il messaggio di risposta del bot.
 // Data vietnamita: 31/10/2026, non 2026-10-31. In una chat con una signora
 // del mercato la forma ISO è rumore.
-export const vnDate = (iso) => {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ""));
-  return m ? `${m[3]}/${m[2]}/${m[1]}` : String(iso || "");
-};
+export { vnDate };
 
 const vnd = (n) => Number(n || 0).toLocaleString("vi-VN") + "đ";
 
@@ -183,103 +193,59 @@ const nudgeSuffix = (projection, lang) => {
   return line ? `\n\n${line}` : "";
 };
 
-// Il trimestre in un messaggio: è la domanda che il prodotto esiste per
-// rispondere, perché la 01/CNKD si deposita per TRIMESTRE.
-// ⚠️ Nella variante inglese i TERMINI FISCALI restano vietnamiti (01/CNKD,
-// tờ khai, GTGT, TNCN, hạn nộp): sono i nomi che l'ufficio imposte e il
-// đại lý thuế usano davvero — un contabile deve ritrovare quelli, con al
-// massimo una glossa inglese accanto.
+// "quý": i conti del trimestre e COSA FARE. Le frasi sul fisco arrivano da
+// declaration.js, le stesse del sito: qui si impagina soltanto. I termini
+// fiscali restano vietnamiti anche in inglese, perché sono quelli dell'ufficio.
 export function formatQuarterMessage(d, lang = "vi") {
-  if (lang === "en") {
-    const L = [
-      `📊 Quý ${d.quarter}/${d.year} (quarter) — as of ${vnDate(d.generatedAt)}`,
-      ``,
-      `In (thu):    ${vnd(d.revenue)}`,
-      `Out (chi):   ${vnd(d.expenses)}`,
-      `Gross:       ${vnd(d.net)}`,
-    ];
-    if (d.declaredRevenue) {
-      L.push(`(of which ${vnd(d.declaredRevenue)} is tự khai — self-declared, no receipts)`);
-    }
-    L.push(``);
-    if (d.exempt) {
-      L.push(`✅ Projected full-year revenue ${vnd(d.projection)} — below the 1 tỷ threshold.`);
-      L.push(`No tax due this quarter, but the tờ khai STILL has to be filed.`);
-    } else {
-      L.push(`Provisional tax: ${vnd(d.total)}`);
-      const pctEn = (r) => (r * 100).toFixed(1).replace(".0", "");
-      L.push(`  • GTGT (VAT) ${pctEn(d.rates.vat)}%: ${vnd(d.vat)}`);
-      L.push(`  • TNCN (PIT) ${pctEn(d.rates.pit)}%: ${vnd(d.pit)}`);
-    }
-    L.push(``);
-    L.push(`🗓️ Hạn nộp tờ khai (filing deadline): ${vnDate(d.deadline)}`);
-    L.push(``);
-    L.push(`Draft — check with your đại lý thuế (tax agent) before filing.`);
-    const nudgeEn = einvoiceNudge(d.projection, "en", process.env.MEINVOICE_REF_CODE || "");
-    if (nudgeEn) L.push(``, nudgeEn);
-    return L.join("\n");
-  }
+  const en = lang === "en";
   const L = [
-    `📊 Quý ${d.quarter}/${d.year} — tính đến ${vnDate(d.generatedAt)}`,
-    ``,
-    `Thu:      ${vnd(d.revenue)}`,
-    `Chi:      ${vnd(d.expenses)}`,
-    `Lãi gộp:  ${vnd(d.net)}`,
+    en ? `📊 Quý ${d.quarter}/${d.year} (quarter), as of ${vnDate(d.generatedAt)}` : `📊 Quý ${d.quarter}/${d.year}, tính đến ${vnDate(d.generatedAt)}`,
+    "",
+    `${en ? "In (thu)" : "Thu"}: ${vnd(d.revenue)}`,
+    `${en ? "Out (chi)" : "Chi"}: ${vnd(d.expenses)}`,
+    `${en ? "Left (thu − chi)" : "Còn lại (thu − chi)"}: ${vnd(d.net)}`,
   ];
-  if (d.declaredRevenue) {
-    L.push(`(trong đó ${vnd(d.declaredRevenue)} là tự khai, chưa có chứng từ)`);
-  }
-  L.push(``);
-  if (d.exempt) {
-    L.push(`✅ Doanh thu dự kiến cả năm ${vnd(d.projection)} — dưới ngưỡng 1 tỷ.`);
-    L.push(`Quý này chưa phải nộp thuế, nhưng VẪN phải nộp tờ khai.`);
-  } else {
-    L.push(`Thuế tạm tính: ${vnd(d.total)}`);
+  if (d.kind === "notice") L.push(`${en ? `Year ${d.year}, in` : `Cả năm ${d.year}, thu`}: ${vnd(d.yearRevenue)}`);
+  if (d.declaredRevenue) L.push(en
+    ? `(${vnd(d.declaredRevenue)} of it is tự khai: self-declared, no receipts)`
+    : `(trong đó ${vnd(d.declaredRevenue)} là tự khai, chưa có chứng từ)`);
+  if (d.kind === "quarterly" && d.taxKnown) {
     // In Việt Nam il separatore decimale è la VIRGOLA: "1,5%", non "1.5%".
-    const pct = (r) => (r * 100).toFixed(1).replace(".0", "").replace(".", ",");
-    L.push(`  • GTGT ${pct(d.rates.vat)}%: ${vnd(d.vat)}`);
-    L.push(`  • TNCN ${pct(d.rates.pit)}%: ${vnd(d.pit)}`);
+    const pct = (r) => { const s = (r * 100).toFixed(1).replace(".0", ""); return en ? s : s.replace(".", ","); };
+    L.push("", `${en ? "Provisional tax" : "Thuế tạm tính"}: ${vnd(d.total)}`,
+      `  • GTGT ${pct(d.rates.vat)}%: ${vnd(d.vat)}`,
+      `  • TNCN ${pct(d.rates.pit)}%: ${vnd(d.pit)}`);
   }
-  L.push(``);
-  L.push(`🗓️ Hạn nộp tờ khai: ${vnDate(d.deadline)}`);
-  L.push(``);
-  L.push(`Bản nháp — kiểm tra với đại lý thuế trước khi nộp.`);
-  const nudge = einvoiceNudge(d.projection, "vi", process.env.MEINVOICE_REF_CODE || "");
-  if (nudge) L.push(``, nudge);
+  L.push("", ...d.notes.map((n) => "• " + (en ? n.en : n.vi)));
+  if (d.kind === "quarterly") L.push("", `🗓️ ${en ? "Hạn nộp tờ khai (filing deadline)" : "Hạn nộp tờ khai"}: ${vnDate(d.deadline)}`);
+  L.push("", en
+    ? "Draft from your own entries: you check it before filing."
+    : "Bản nháp từ số bạn ghi: bạn kiểm tra lại trước khi nộp nhé.");
+  const nudge = d.yearStatus === "crossed" ? einvoiceNudge(d.projection, lang, process.env.MEINVOICE_REF_CODE || "") : "";
+  if (nudge) L.push("", nudge);
   return L.join("\n");
 }
 
-// Il riepilogo dell'anno ("sổ"/"year"). Prima viveva inline in server.js: da
-// quando esiste la variante inglese DEVE stare qui, accanto alle altre — due
-// copie dello stesso messaggio in due file divergono sempre (è la lezione di
-// commands.js).  d = { year, revenue, expenses, net, projection, crossed, left }.
-export function formatYearMessage(d, lang = "vi") {
-  if (lang === "en") {
-    return (
-      `📒 Book ${d.year}\n\n` +
-      `In (thu):    ${vnd(d.revenue)}\n` +
-      `Out (chi):   ${vnd(d.expenses)}\n` +
-      `Gross:       ${vnd(d.net)}\n\n` +
-      `Projected full year: ${vnd(d.projection)}\n` +
-      (d.crossed
-        ? `⚠️ Past the 1 tỷ threshold — tax is due this quarter. Type "quarter" for the numbers.`
-        : `✅ ${vnd(d.left)} to go before the 1 tỷ threshold.`) +
-      `\n\nType "quarter" for this quarter and the hạn nộp tờ khai (filing deadline).` +
-      nudgeSuffix(d.projection, "en")
-    );
-  }
-  return (
-    `📒 Sổ năm ${d.year}\n\n` +
-    `Thu:      ${vnd(d.revenue)}\n` +
-    `Chi:      ${vnd(d.expenses)}\n` +
-    `Lãi gộp:  ${vnd(d.net)}\n\n` +
-    `Dự kiến cả năm: ${vnd(d.projection)}\n` +
-    (d.crossed
-      ? `⚠️ Đã vượt ngưỡng 1 tỷ — quý này phải nộp thuế. Gõ "quý" để xem số.`
-      : `✅ Còn ${vnd(d.left)} nữa mới tới ngưỡng 1 tỷ.`) +
-    `\n\nGõ "quý" để xem quý này và hạn nộp tờ khai.` +
-    nudgeSuffix(d.projection, "vi")
-  );
+// "sổ": l'anno. `pic` è yearPicture() di tax.js; `next` (facoltativo) i primi
+// conti dell'anno nuovo, quando a gennaio si guarda ancora quello chiuso.
+export function formatYearMessage(pic, lang = "vi", next = null) {
+  const en = lang === "en";
+  const st = taxStatus(pic);
+  return [
+    en ? `📒 Book ${pic.year}` : `📒 Sổ năm ${pic.year}`,
+    "",
+    `${en ? "In (thu)" : "Thu"}: ${vnd(pic.revenue)}`,
+    `${en ? "Out (chi)" : "Chi"}: ${vnd(pic.expenses)}`,
+    `${en ? "Left (thu − chi)" : "Còn lại (thu − chi)"}: ${vnd(pic.net)}`,
+    "",
+    (st.tone === "warn" ? "⚠️ " : st.tone === "ok" ? "✅ " : "ℹ️ ") + (en ? st.en : st.vi),
+    ...(next ? ["", en
+      ? `${next.year} so far: in ${vnd(next.revenue)}, out ${vnd(next.expenses)} (type "year ${next.year}").`
+      : `Năm ${next.year} đến nay: thu ${vnd(next.revenue)}, chi ${vnd(next.expenses)} (gõ "sổ ${next.year}").`] : []),
+    "",
+    en ? 'Type "quarter" for the quarter.' : 'Gõ "quý" để xem theo quý.',
+    ...(pic.status === "crossed" ? [nudgeSuffix(pic.projection, lang)].filter(Boolean) : []),
+  ].join("\n").trimEnd();
 }
 
 // Quando la data è stata corretta o indovinata l'utente DEVE saperlo: è
@@ -294,17 +260,21 @@ const DATE_NOTE_EN = {
   guessed: "⚠️ I couldn't read the date, so I used today. Reply \"undo\" if wrong.",
 };
 
+const entryLine = (e, en) => `${e.type === "thu" ? (en ? "📈 IN" : "📈 THU") : (en ? "📉 OUT" : "📉 CHI")} ${vnd(e.amount)}` +
+  ([e.counterparty, e.description].filter(Boolean).length ? ` · ${[e.counterparty, e.description].filter(Boolean).join(", ")}` : "") +
+  ` · ${vnDate(e.date)}`;
+export const entriesPreview = (entries, lang = "vi") => entries.map((e) => entryLine(e, lang === "en")).join("\n");
+
 export function formatEntryMessage(entry, lang = "vi") {
-  const vnd = (n) => n.toLocaleString("vi-VN") + "đ";
-  if (lang === "vi") {
-    const note = DATE_NOTE_VI[entry.dateNote];
-    return `✅ Đã ghi vào Sổ Sạch:\n${entry.type === "thu" ? "📈 THU" : "📉 CHI"} ${vnd(entry.amount)}\n${entry.counterparty || ""} — ${entry.description || ""}\nNgày: ${entry.date}\n${note ? note + "\n" : ""}\nTrả lời "sửa" nếu cần chỉnh · "quý" xem quý này · "menu" xem tất cả.`;
-  }
-  // Variante inglese a PARITÀ di contenuto: nota sulla data e piè di pagina
-  // con i comandi inclusi — un utente EN che perde l'avviso «data indovinata»
-  // deposita la voce nel trimestre sbagliato esattamente come uno VN.
-  const note = DATE_NOTE_EN[entry.dateNote];
-  return `✅ Recorded in Sổ Sạch:\n${entry.type === "thu" ? "📈 IN" : "📉 OUT"} ${vnd(entry.amount)}\n${entry.counterparty || ""} — ${entry.description || ""}\nDate: ${entry.date}\n${note ? note + "\n" : ""}\nReply "undo" to fix · "quarter" for this quarter · "menu" for everything.`;
+  const en = lang === "en";
+  const list = Array.isArray(entry) ? entry : [entry];
+  const notes = [...new Set(list.map((e) => (en ? DATE_NOTE_EN : DATE_NOTE_VI)[e.dateNote]).filter(Boolean))];
+  return [
+    en ? "✅ Recorded in Sổ Sạch:" : "✅ Đã ghi vào Sổ Sạch:",
+    ...list.map((e) => entryLine(e, en)),
+    ...notes, "",
+    en ? 'Wrong? Reply "undo". · "quarter" · "year" · "menu"' : 'Sai thì trả lời "sửa" · "quý" xem quý · "sổ" xem năm · "menu"',
+  ].join("\n");
 }
 
 // La proposta a bassa confidenza: la voce NON è nel libro — il bot mostra ciò

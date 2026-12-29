@@ -86,45 +86,113 @@ export function totals(entries, { year, q } = {}) {
   return { revenue, expenses, net: revenue - expenses };
 }
 
-// Proiezione annua dai ricavi year-to-date.
+// Proiezione annua grezza: ricavi da inizio anno per giorni trascorsi. NON è un
+// verdetto: per dire a qualcuno se deve pagare si usa yearPicture().
 export function projectAnnual(revenueYTD, now = new Date()) {
   const today = ymd(now);
-  const start = Date.UTC(+today.slice(0, 4), 0, 1);
-  const daysElapsed = Math.max(1, Math.round((Date.parse(today + "T00:00:00Z") - start) / 86400000) + 1);
+  const daysElapsed = daysBetween(`${today.slice(0, 4)}-01-01`, today);
   return Math.round((revenueYTD / daysElapsed) * 365);
 }
+const daysBetween = (a, b) => Math.max(1, Math.round((Date.parse(b) - Date.parse(a)) / 86400000) + 1);
 
-// Stima imposte trimestrali per categoria (regime dichiarativo 2026).
-// Se la proiezione annua resta sotto la soglia tax-free → 0 dovuto (esente),
-// ma la dichiarazione va comunque presentata.
-export function quarterlyTax(revenueQuarter, categoryKey, annualProjection) {
-  const cat = CATEGORIES[categoryKey] || CATEGORIES.services_goods;
-  const exempt = annualProjection < THRESHOLDS.taxFree;
-  const vat = exempt ? 0 : Math.round(revenueQuarter * cat.vat);
-  const pit = exempt ? 0 : Math.round(revenueQuarter * cat.pit);
-  return { vat, pit, total: vat + pit, exempt, rates: { vat: cat.vat, pit: cat.pit } };
+// ---- Regole che cambiano con l'anno ------------------------------------------
+// Fonti in docs/LEGAL_BASELINE.md. Fino al tetto si può pagare in percentuale
+// sui ricavi; oltre, il calcolo è sull'utile e questo prodotto non lo fa.
+const revenueMethodMax = (year) => (year >= 2027 ? 10_000_000_000 : 3_000_000_000);
+// NĐ 398/2026: -30% TNCN per 2026 e 2027, ricavi annui fino a 10 tỷ.
+const pitCutRate = (year, annual) => ((year === 2026 || year === 2027) && annual <= 10_000_000_000 ? 0.3 : 0);
+
+// Sotto questo numero di giorni coperti una media non vuol dire niente: il 1°
+// gennaio un solo incasso da 3 milioni "proiettava" 1,1 tỷ e il bot gridava
+// alla soglia superata.
+const MIN_DAYS = 30;
+
+// La fotografia di un anno: cosa dice il libro, e cosa NON può dire.
+//   status: "empty"     nessuna voce in quell'anno
+//           "crossed"   ricavi REGISTRATI oltre la soglia: è un fatto
+//           "mayCross"  a questo ritmo la supererebbe: è una stima
+//           "partial"   il libro comincia ad anno iniziato: niente verdetto
+//           "early"     primi giorni dell'anno: troppo presto
+//           "under"     sotto soglia
+export function yearPicture(entries, { year, now = new Date() } = {}) {
+  const today = ymd(now), cur = +today.slice(0, 4);
+  const Y = Number(year) || cur;
+  const closed = Y < cur;
+  const { revenue, expenses, net } = totals(entries, { year: Y });
+  // Un'apertura dichiarata ("khai") copre il suo trimestre dall'inizio.
+  let since = null;
+  for (const e of entries) {
+    const p = partsOf(e.date);
+    if (!p || p.year !== Y) continue;
+    const from = e.provenance === "declared"
+      ? `${Y}-${String(Math.floor((p.month - 1) / 3) * 3 + 1).padStart(2, "0")}-01` : ymd(e.date);
+    if (!since || from < since) since = from;
+  }
+  const base = { year: Y, closed, revenue, expenses, net, since, limit: THRESHOLDS.taxFree };
+  if (!since) return { ...base, days: 0, partial: false, projection: 0, status: "empty" };
+
+  const partial = since > `${Y}-01-31`;
+  const days = daysBetween(partial ? since : `${Y}-01-01`, closed ? `${Y}-12-31` : today);
+  const pace = closed && !partial ? revenue
+    : days >= MIN_DAYS ? Math.round((revenue / days) * 365) : null;
+  const status = revenue > THRESHOLDS.taxFree ? "crossed"
+    : pace !== null && pace > THRESHOLDS.taxFree ? "mayCross"
+    : partial ? "partial"
+    : pace === null ? "early" : "under";
+  return { ...base, days, partial, projection: pace ?? revenue, pace, status };
+}
+export const owesQuarterly = (pic) => pic.status === "crossed" || pic.status === "mayCross";
+
+// Imposte di UN trimestre, metodo percentuale sui ricavi.
+//   GTGT: su tutti i ricavi del trimestre.
+//   TNCN: solo sulla parte dell'anno che supera la soglia (Luật 109/2025, điều
+//         7), quindi serve sapere quanto si era incassato prima.
+export function quarterlyTax(entries, categoryKey, { year, q, now = new Date() } = {}) {
+  const cat = Object.hasOwn(CATEGORIES, categoryKey || "") ? CATEGORIES[categoryKey] : CATEGORIES.services_goods;
+  const pic = yearPicture(entries, { year, now });
+  const rates = { vat: cat.vat, pit: cat.pit };
+  const exempt = !owesQuarterly(pic);
+  const none = { vat: 0, pit: 0, pitCut: 0, total: 0, exempt, rates, known: true, crossedHere: false, pic };
+  if (exempt) return none;
+
+  const annual = Math.max(pic.revenue, pic.pace ?? 0);
+  if (annual > revenueMethodMax(pic.year)) return { ...none, known: false };
+
+  let before = 0;
+  for (let i = 1; i < q; i++) before += totals(entries, { year: pic.year, q: i }).revenue;
+  const revenue = totals(entries, { year: pic.year, q }).revenue;
+  const over = (n) => Math.max(0, n - THRESHOLDS.taxFree);
+  const pitFull = Math.round((over(before + revenue) - over(before)) * cat.pit);
+  const pitCut = Math.round(pitFull * pitCutRate(pic.year, annual));
+  const vat = Math.round(revenue * cat.vat);
+  return { ...none, vat, pit: pitFull - pitCut, pitCut, total: vat + pitFull - pitCut,
+    crossedHere: q > 1 && over(before) === 0 && over(before + revenue) > 0 };
 }
 
 // Stato soglie per la dashboard ("ti stai avvicinando a…").
-export function thresholdStatus(annualProjection) {
-  return {
-    projection: annualProjection,
-    taxFree: {
-      limit: THRESHOLDS.taxFree,
-      pct: Math.min(1, annualProjection / THRESHOLDS.taxFree),
-      crossed: annualProjection >= THRESHOLDS.taxFree,
-    },
-    eInvoice: {
-      limit: THRESHOLDS.eInvoice,
-      pct: Math.min(1, annualProjection / THRESHOLDS.eInvoice),
-      crossed: annualProjection >= THRESHOLDS.eInvoice,
-    },
-  };
+export function thresholdStatus(annual) {
+  const bar = (limit) => ({ limit, pct: Math.min(1, annual / limit), crossed: annual > limit });
+  return { projection: annual, taxFree: bar(THRESHOLDS.taxFree), eInvoice: bar(THRESHOLDS.eInvoice) };
 }
 
-// Scadenze dichiarative trimestrali (ultimo giorno del mese successivo al trimestre).
+// ---- Scadenze -------------------------------------------------------------------
+// Ultimo giorno del mese dopo il trimestre (giorno 0 = ultimo del mese prima).
+export const quarterDeadline = (year, q) => new Date(Date.UTC(year, q * 3 + 1, 0)).toISOString().slice(0, 10);
+// Sotto soglia non c'è dichiarazione trimestrale: una comunicazione dei ricavi
+// dell'anno, entro il 31 gennaio seguente.
+export const noticeDeadline = (year) => `${Number(year) + 1}-01-31`;
+
+// Il trimestre di cui OGGI ci si deve occupare: nel mese dopo la chiusura è
+// quello chiuso, perché è quello in scadenza. A gennaio il Q4 dell'anno prima,
+// non un Q1 vuoto.
+export function duePeriod(now = new Date()) {
+  const { year, month } = partsOf(now);
+  const q = Math.floor((month - 1) / 3) + 1;
+  if ((month - 1) % 3 !== 0) return { year, q };
+  return q === 1 ? { year: year - 1, q: 4 } : { year, q: q - 1 };
+}
+
 export function nextDeadline(now = new Date()) {
-  const { q, year } = quarterOf(now);
-  const deadline = new Date(Date.UTC(year, q * 3 + 1, 0)); // ultimo giorno del mese successivo al trimestre
-  return { quarter: `Q${q}/${year}`, deadline: deadline.toISOString().slice(0, 10) };
+  const { q, year } = duePeriod(now);
+  return { quarter: `Q${q}/${year}`, deadline: quarterDeadline(year, q) };
 }

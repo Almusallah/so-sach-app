@@ -13,6 +13,7 @@
 //  registrati sugli attesi) e i punti "gratis" sono graduati.
 // ============================================================================
 import { totals } from "./tax.js";
+import { todayVN, addDaysVN } from "./vndate.js";
 
 const clamp01 = (x) => Math.min(1, Math.max(0, x));
 const dayKey = (d) => new Date(d).toISOString().slice(0, 10);
@@ -24,8 +25,10 @@ export function sosachScore(book, now = new Date()) {
   //    fotografato niente, e il punteggio smetterebbe di misurare l'unica cosa
   //    che un istituto di credito compra — il registrato, non il raccontato.
   //    Restano invece nei totali e nella tờ khai: lì servono, e sono corretti.
-  const entries = (book.entries || []).filter((e) => e.provenance !== "declared");
-  const year = now.getFullYear();
+  // Ultimi 12 mesi, non l'anno solare: il 1° gennaio un libro tenuto bene per un
+  // anno intero non deve ripartire da zero.
+  const from = addDaysVN(todayVN(now), -365);
+  const entries = (book.entries || []).filter((e) => e.provenance !== "declared" && String(e.date) > from);
 
   // 1) Nề nếp ghi sổ (30đ) — DENSITÀ, non semplice presenza: giorni distinti
   //    con almeno una voce nelle ultime 12 settimane, su ~6 giorni/settimana
@@ -47,15 +50,13 @@ export function sosachScore(book, now = new Date()) {
   // 3) Sức khoẻ dòng tiền (30đ) — margine (20) + regolarità (10).
   //    Il margine da solo premiava troppo: un mese buono e via. La regolarità
   //    guarda quanti mesi attivi chiudono in positivo.
-  const t = totals(entries, { year });
+  const t = totals(entries);
   const margin = t.revenue > 0 ? t.net / t.revenue : 0;
   const marginPts = t.revenue > 0 ? Math.round(clamp01(margin / 0.20) * 20) : 0;
 
   const byMonth = new Map();
   for (const e of entries) {
-    const d = new Date(e.date);
-    if (d.getFullYear() !== year) continue;
-    const k = d.getMonth();
+    const k = String(e.date).slice(0, 7);
     const m = byMonth.get(k) || { thu: 0, chi: 0 };
     m[e.type === "thu" ? "thu" : "chi"] += e.amount;
     byMonth.set(k, m);
@@ -70,11 +71,8 @@ export function sosachScore(book, now = new Date()) {
   //    cioè sia thu che chi (4) + almeno 60 giorni di storico (4).
   let compliance = 0;
   if (book.profile?.name && book.profile?.category) compliance += 6;
-  const q = Math.floor(now.getMonth() / 3) + 1;
-  const hasQuarter = entries.some((e) => {
-    const d = new Date(e.date);
-    return d.getFullYear() === year && Math.floor(d.getMonth() / 3) + 1 === q;
-  });
+  const recent = addDaysVN(todayVN(now), -92);
+  const hasQuarter = entries.some((e) => String(e.date) > recent);
   if (hasQuarter) compliance += 6;
   if (entries.some((e) => e.type === "thu") && entries.some((e) => e.type === "chi")) compliance += 4;
   const spanDays = entries.length
@@ -97,13 +95,13 @@ export function sosachScore(book, now = new Date()) {
       {
         key: "completeness", points: completeness, max: 20,
         vi: "Chứng từ đầy đủ", en: "Complete records",
-        tip_vi: "Điền tên đối tác và mô tả cho mỗi bút toán.",
+        tip_vi: "Điền tên đối tác và ghi chú cho mỗi khoản.",
         tip_en: "Fill counterparty and description on every entry.",
       },
       {
         key: "cashflow", points: cashflow, max: 30,
         vi: "Sức khoẻ dòng tiền", en: "Cash-flow health",
-        tip_vi: "Lãi gộp dương và ổn định qua từng tháng nâng điểm này.",
+        tip_vi: "Thu nhiều hơn chi, đều qua từng tháng, sẽ nâng điểm này.",
         tip_en: "A positive margin, steady month after month, lifts this.",
       },
       {
