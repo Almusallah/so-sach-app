@@ -14,14 +14,14 @@ import {
   thresholdStatus, quarterOf, nextDeadline, partsOf,
 } from "./src/tax.js";
 import { extractReceipt, extractionMode } from "./src/extract.js";
-import { zaloEnabled, verifyWebhook, webhookSecretStatus, sendText, fetchImageBase64, formatEntryMessage, formatQuarterMessage, formatYearMessage, formatLowConfidenceMessage, tokenStatus, vnDate } from "./src/zalo.js";
+import { zaloEnabled, verifyWebhook, webhookSecretStatus, sendText, sentByBot, fetchImageBase64, formatEntryMessage, formatQuarterMessage, formatYearMessage, formatLowConfidenceMessage, tokenStatus, vnDate } from "./src/zalo.js";
 import { matchCommand, matchCommandFuzzy, matchLangCommand, normalize, menuText, parseKhaiCommand, suggestCommands, suggestionText } from "./src/commands.js";
 import { makePendingStore } from "./src/pending.js";
 import { buildDeclaration } from "./src/declaration.js";
 import { bootstrapFromEnv, exchangeOaCode, getAccessToken } from "./src/zalo_token.js";
 import {
-  initStore, storeMode, books, accounts, leads, getBook,
-  persistBook, persistAccount,
+  initStore, storeMode, books, accounts, leads, settings, getBook,
+  persistBook, persistAccount, persistSetting,
   mutateBookDurable, mergeBooksDurable, persistAccountDurable, persistLeadDurable, _durability,
 } from "./src/store.js";
 import { register, login, publicAccount, findAgentByCode, findAccountByZaloId, createLinkCode, consumeLinkCode, authOptional, requireAuth, normalizePhone } from "./src/auth.js";
@@ -33,6 +33,7 @@ import { applyOpening, openingOf, declaredRevenue, latestCorrectable } from "./s
 import { sampleEntries, SAMPLE_PROFILE } from "./src/sample.js";
 import { demoAgency } from "./src/demo_agency.js";
 import { validateSheetsUrl, buildSheetsPayload, makePushQueue, pushToSheet } from "./src/sheets.js";
+import { assistantEnabled, looksLikeQuestion, makeAssistant, decorate } from "./src/assistant.js";
 import { mintClaimToken, verifyClaimToken, claimPromptFor, claimReminderLine, makeClaimLinkSource } from "./src/claim.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -332,7 +333,71 @@ app.post("/webhooks/zalo", express.raw({ type: "*/*", limit: "1mb" }), (req, res
   handleZaloEvent(event).catch((e) => console.error("zalo webhook:", e.message));
 });
 
+// ---- Assistente AI (src/assistant.js) ---------------------------------------
+const assistant = makeAssistant();
+const OWNER_ZALO_ID = process.env.OWNER_ZALO_ID || "";
+const OA_ID = "764694199561771441";
+// Fino a quando risponde una persona al posto dell'assistente. Sta nello store
+// e non in memoria: sul piano gratuito Render riavvia il processo decine di
+// volte al giorno.
+const PAUSE_KEY = "assistant_pause", PAUSE_MS = 12 * 60 * 60_000;
+const assistantPaused = (uid) => (settings[PAUSE_KEY]?.[uid] || 0) > Date.now();
+async function pauseAssistant(uid) {
+  const now = Date.now();
+  settings[PAUSE_KEY] = { ...Object.fromEntries(
+    Object.entries(settings[PAUSE_KEY] || {}).filter(([, until]) => until > now)), [uid]: now + PAUSE_MS };
+  await persistSetting(PAUSE_KEY).catch((e) => console.error("assistant pause:", e.message));
+}
+const lastHandoff = new Map();   // uid → ts: un avviso a Yuri all'ora per persona
+
+// Chiama Yuri e torna la frase VERA da dire all'utente: "l'ho avvisato" solo
+// se l'avviso è partito davvero.
+async function handoffLine(uid, text, lang) {
+  const recent = Date.now() - (lastHandoff.get(uid) || 0) < 60 * 60_000;
+  let told = recent;
+  if (!recent && OWNER_ZALO_ID && uid !== OWNER_ZALO_ID) {
+    const r = await sendText(OWNER_ZALO_ID,
+      `👤 Sổ Sạch: una persona ha bisogno di te.\n\n«${text.slice(0, 300)}»\n\n` +
+      `Rispondi da qui: https://oa.zalo.me/chat?uid=${uid}&oaid=${OA_ID}`).catch(() => ({ ok: false }));
+    told = !!r.ok;
+    if (told) lastHandoff.set(uid, Date.now());
+  }
+  if (told) return lang === "en"
+    ? "👤 I've let Yuri, who makes Sổ Sạch, know. He'll answer you right here."
+    : "👤 Mình đã báo cho Yuri, người làm Sổ Sạch. Yuri sẽ trả lời bạn ngay tại đây.";
+  return lang === "en"
+    ? "👤 Yuri, who makes Sổ Sạch, reads this chat and will answer you here."
+    : "👤 Yuri, người làm Sổ Sạch, có đọc khung chat này và sẽ trả lời bạn ở đây.";
+}
+
+// true = la persona ha avuto risposta (o la sta dando Yuri); false = il
+// chiamante prosegue col comportamento di sempre.
+async function assistantReplied(uid, text, lang) {
+  if (!assistantEnabled()) return false;
+  if (assistantPaused(uid)) { console.log("assistant: in pausa, risponde una persona"); return true; }
+  const book = books[zaloBookUid(uid)];
+  const { year } = quarterOf(new Date());
+  const t = book ? totals(book.entries, { year }) : null;
+  const out = await assistant.answer(uid, text, {
+    today: todayVN(), lang, linked: !!findAccountByZaloId(uid),
+    snapshot: t && { entries: book.entries.length, year, revenue: t.revenue, expenses: t.expenses },
+  });
+  if (!out) return false;
+  const handoff = out.needsHuman ? await handoffLine(uid, text, lang) : "";
+  await sendText(uid, decorate(out, { lang, handoff }));
+  return true;
+}
+
 async function handleZaloEvent(event) {
+  // Yuri ha scritto a mano dalla chat OA: per 12 ore l'assistente non si mette
+  // in mezzo (i comandi continuano a funzionare). La scheda di benvenuto la
+  // manda Zalo da sola e non conta come una persona.
+  if (event?.event_name === "oa_send_text") {
+    const to = event?.recipient?.id;
+    const text = event?.message?.text || "";
+    if (to && !sentByBot(to, event.message) && !text.startsWith("Sổ Sạch — trợ lý ghi sổ")) await pauseAssistant(to);
+    return;
+  }
   try {
     const uid = event?.sender?.id || "zalo-unknown";
     // NIENTE risposta al "follow": ci pensa Zalo. Il benvenuto è configurato
@@ -699,7 +764,14 @@ async function handleZaloEvent(event) {
         // Il totale di fine giornata scritto a mano: la via principale per il
         // FATTURATO di un quán, dove le foto funzionano solo per le spese.
         const vnd = (n) => n.toLocaleString("vi-VN") + "đ";
-        if (money.suggestions) {
+        if (looksLikeQuestion(rawText)) {
+          // Una DOMANDA non diventa mai una voce ("bán 500k có phải đóng thuế
+          // không?"): risponde l'assistente, o si ripropone il comando.
+          if (await assistantReplied(uid, rawText, lang)) return;
+          await sendText(uid, money.amount && money.type
+            ? suggestionText([`${money.type} ${money.amount}`], lang)
+            : menuText({ linked: !!findAccountByZaloId(uid), lang }));
+        } else if (money.suggestions) {
           await sendText(uid, suggestionText(money.suggestions, lang));
         } else if (money.needsAmount) {
           // Prefisso THU/CHI riconosciuto ma importo illeggibile (o "xị",
@@ -756,6 +828,7 @@ async function handleZaloEvent(event) {
         // porta lo stesso re-prompt del comando "menu" (stessa riga, stessa
         // condizione — mai una variante in più da tenere allineata).
         const suggestions = suggestCommands(rawText, lang);
+        if (!suggestions.length && await assistantReplied(uid, rawText, lang)) return;
         await sendText(uid, suggestions.length ? suggestionText(suggestions, lang)
           : menuText({ linked: !!findAccountByZaloId(uid), lang }) + claimReminderFor(uid, lang));
       }
@@ -1497,6 +1570,12 @@ const mode = await initStore(DATA_DIR);
 await bootstrapFromEnv();
 app.listen(PORT, () =>
   console.log(`📒 Sổ Sạch http://localhost:${PORT} (extraction: ${extractionMode()}, zalo: ${zaloEnabled()}, store: ${mode}, billing: ${payosEnabled() ? "payos" : "pilot"})`));
+
+// Prova dell'assistente con domande finte, dove la chiave API esiste davvero
+// (ASSISTANT_SELFTEST=1): le risposte finiscono nei log, mai su Zalo.
+if (process.env.ASSISTANT_SELFTEST === "1") {
+  import("./src/assistant_selftest.js").then((m) => m.runSelfTest()).catch((e) => console.error("selftest:", e?.name));
+}
 
 // Refresh expired OA credentials at startup without sending any user message.
 void getAccessToken().catch(() => console.error("Zalo startup token check failed"));

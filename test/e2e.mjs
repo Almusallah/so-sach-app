@@ -519,6 +519,27 @@ try {
   check("healthz ok dopo gli eventi non-testo", () => assert.equal(health8c.body.ok, true));
   token = savedTok8c;
 
+  // --- 8c-bis. Una domanda non diventa una voce -------------------------------
+  // Assistente spento qui (nessuna chiave): conta che il libro resti fermo.
+  {
+    const saved = token; token = null;
+    const n0 = await zCount();
+    await zText("bán 500k có phải đóng thuế không?"); await settle();
+    await zText("mua gói bao nhiêu tiền"); await settle();
+    await zText("Tỉ lệ tiền Sài sô"); await settle();
+    const n1 = await zCount();
+    check("domande con importo o prefisso thu/chi: nessuna voce nel libro", () => assert.equal(n1, n0));
+    await api("/webhooks/zalo", { method: "POST", body: JSON.stringify({
+      event_name: "oa_send_text", sender: { id: "764694199561771441" }, recipient: { id: ZFIX },
+      message: { text: "Chào bạn, mình là Yuri", msg_id: "m-oa-1" }, timestamp: Date.now() }) });
+    await settle();
+    await zText("chi 45k rau"); await settle();
+    const n2 = await zCount();
+    check("con Yuri in chat i comandi continuano a registrare", () => assert.equal(n2, n0 + 1));
+    await zText("sửa"); await settle(); await zText("1"); await settle();
+    token = saved;
+  }
+
   // --- 8d. Durabilità: un persist fallito NON diventa mai una conferma -------
   // Il gancio /api/test/fail-persist fa fallire i prossimi N persist (qualunque
   // tipo, in ordine di coda): il contratto sotto esame è 503/"chưa lưu được"

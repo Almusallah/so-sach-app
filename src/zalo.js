@@ -80,7 +80,25 @@ async function post(path, payload, token) {
   return { httpOk: res.ok, data };
 }
 
+// Zalo notifica anche i messaggi che partono dall'OA (evento oa_send_text):
+// sia i nostri, sia quelli che Yuri scrive a mano dalla chat. Per distinguere
+// i secondi si tiene traccia dei primi.
+const OWN_TTL_MS = 10 * 60_000;
+const ownSends = new Map();   // userId → [{ text, id, at }]
+function noteOwnSend(userId, rec) {
+  const t = Date.now();
+  const list = (ownSends.get(userId) || []).filter((r) => t - r.at < OWN_TTL_MS);
+  ownSends.set(userId, [...list, rec].slice(-20));
+  if (ownSends.size > 500) for (const [k, l] of ownSends) if (t - l.at(-1).at > OWN_TTL_MS) ownSends.delete(k);
+}
+const squash = (s) => String(s || "").replace(/\s+/g, " ").trim();
+export function sentByBot(userId, { text, msg_id } = {}) {
+  return (ownSends.get(userId) || []).some((r) => (msg_id && r.id === msg_id) || squash(r.text) === squash(text));
+}
+
 export async function sendText(userId, text) {
+  const rec = { text, id: null, at: Date.now() };
+  noteOwnSend(userId, rec);   // PRIMA dell'invio: l'evento può arrivare prima della risposta
   let token = await getAccessToken();
   if (!token) return { ok: false, skipped: true };
   const payload = { recipient: { user_id: userId }, message: { text } };
@@ -92,6 +110,7 @@ export async function sendText(userId, text) {
     ({ httpOk, data } = await post("/message/cs", payload, token));
   }
   const ok = httpOk && data.error === 0;
+  rec.id = data?.data?.message_id || null;
   // Un fallimento d'invio non deve restare invisibile: è il modo in cui il
   // pilota muore senza che nessuno se ne accorga.
   if (!ok) console.error("zalo sendText failed:", JSON.stringify(data).slice(0, 200));

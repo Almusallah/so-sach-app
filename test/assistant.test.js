@@ -1,0 +1,90 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { makeAssistant, cleanReply, looksLikeQuestion, decorate, systemPrompt, assistantEnabled } from "../src/assistant.js";
+import { sentByBot, sendText } from "../src/zalo.js";
+
+const ctx = { today: "2026-12-29", lang: "vi", linked: false, snapshot: null };
+const answer = (o, stop = "end_turn") => ({ stop_reason: stop, usage: {}, content: [{ type: "text", text: JSON.stringify(o) }] });
+const fake = (fn) => { const calls = []; return { calls, beta: { messages: { create: async (p) => { calls.push(p); return fn(p, calls.length); } } } }; };
+const good = { reply: "Hiện miễn phí bạn nhé.", needs_human: false, topic: "price" };
+
+test("domande che cominciano come un importo sono DOMANDE, le voci restano voci", () => {
+  for (const q of ["bán cà phê thì đóng thuế bao nhiêu", "mua gói bao nhiêu tiền", "thu 500k co phai dong thue khong",
+    "bán 500k có phải đóng thuế không?", "chi phí nào được trừ?", "dùng làm sao vậy shop"]) assert.equal(looksLikeQuestion(q), true, q);
+  for (const e of ["thu 2tr4", "chi 500k tiền rau hôm qua", "bán được 3 triệu hôm nay", "chi 200k không hoá đơn",
+    "thu 500k", "chi 1tr mua gia vị", "mua cà phê 120k"]) assert.equal(looksLikeQuestion(e), false, e);
+});
+
+test("la richiesta: prompt fisso, contesto dopo il messaggio, nessuno strumento", async () => {
+  const c = fake(() => answer(good));
+  const out = await makeAssistant({ client: c }).answer("u1", "gia bao nhieu", ctx);
+  assert.deepEqual(out, { reply: good.reply, needsHuman: false, topic: "price", first: true });
+  const p = c.calls[0];
+  assert.equal(p.tools, undefined);
+  assert.equal(p.system[0].text, systemPrompt());
+  assert.ok(!p.system[0].text.includes("2026-12-29"), "la data non deve entrare nella parte in cache");
+  assert.deepEqual(p.messages.map((m) => m.role), ["user", "system"]);
+  assert.equal(p.messages[0].content, "gia bao nhieu");
+});
+
+test("memoria della conversazione e ordine con due messaggi ravvicinati", async () => {
+  const c = fake(async (p, n) => { if (n === 1) await new Promise((r) => setTimeout(r, 30)); return answer({ ...good, reply: "R" + n }); });
+  const a = makeAssistant({ client: c });
+  const [r1, r2] = await Promise.all([a.answer("u", "uno", ctx), a.answer("u", "due", ctx)]);
+  assert.deepEqual([r1.reply, r2.reply, r1.first, r2.first], ["R1", "R2", true, false]);
+  assert.deepEqual(c.calls[1].messages.map((m) => m.content).slice(0, 3), ["uno", "R1", "due"]);
+});
+
+test("ogni guasto torna null: il chiamante manda il menu", async () => {
+  const cases = [
+    () => { throw new Error("rete"); },
+    () => answer(good, "refusal"), () => answer(good, "max_tokens"), () => answer(good, "schema_enforcement_failed"),
+    () => ({ stop_reason: "end_turn", content: [{ type: "text", text: "{rotto" }] }),
+    () => ({ stop_reason: "end_turn", content: [] }),
+    () => answer({ ...good, reply: "Mình đã ghi 500k vào sổ rồi nhé." }),
+    () => answer({ ...good, reply: "Xem ở https://evil.example/abc" }),
+  ];
+  for (const f of cases) assert.equal(await makeAssistant({ client: fake(f) }).answer("u", "x", ctx), null);
+});
+
+test("i tetti giornalieri fermano la spesa, e il giorno dopo ripartono", async () => {
+  let t = Date.UTC(2026, 11, 29);
+  const c = fake(() => answer(good));
+  const a = makeAssistant({ client: c, now: () => t, perUserDaily: 2, globalDaily: 3 });
+  assert.ok(await a.answer("a", "1", ctx)); assert.ok(await a.answer("a", "2", ctx));
+  assert.equal(await a.answer("a", "3", ctx), null);
+  assert.ok(await a.answer("b", "1", ctx));
+  assert.equal(await a.answer("c", "1", ctx), null);
+  assert.equal(c.calls.length, 3);
+  t += 864e5;
+  assert.ok(await a.answer("a", "4", ctx));
+});
+
+test("cleanReply: niente markdown, link solo al nostro sito", () => {
+  assert.equal(cleanReply("**Chào** bạn"), "Chào bạn");
+  assert.ok(cleanReply("Vào https://sosach.com.vn/ nhé"));
+  assert.equal(cleanReply("https://sosach.com.vn.evil.com"), null);
+  assert.equal(cleanReply("x".repeat(5000)), null);
+});
+
+test("avvisi aggiunti dal codice: AI alla prima risposta, fisco quando si parla di tasse", () => {
+  const s = decorate({ reply: "R", topic: "tax", first: true }, { handoff: "👤 H" });
+  assert.match(s, /đại lý thuế/); assert.match(s, /trợ lý AI.*thử nghiệm/); assert.match(s, /👤 H/);
+  assert.equal(decorate({ reply: "R", topic: "price", first: false }), "R");
+});
+
+test("spento se manca ASSISTANT=on o la chiave", () => {
+  const old = { a: process.env.ASSISTANT, k: process.env.ANTHROPIC_API_KEY };
+  process.env.ASSISTANT = "on"; delete process.env.ANTHROPIC_API_KEY;
+  assert.equal(assistantEnabled(), false);
+  process.env.ANTHROPIC_API_KEY = "x"; assert.equal(assistantEnabled(), true);
+  process.env.ASSISTANT = "off"; assert.equal(assistantEnabled(), false);
+  for (const [n, v] of [["ASSISTANT", old.a], ["ANTHROPIC_API_KEY", old.k]]) v === undefined ? delete process.env[n] : process.env[n] = v;
+});
+
+test("un messaggio scritto a mano da Yuri si distingue da quelli del bot", async () => {
+  await sendText("uX", "Xin chào\nbạn");           // senza token: non parte, ma resta annotato
+  assert.equal(sentByBot("uX", { text: "Xin chào bạn" }), true);
+  assert.equal(sentByBot("uX", { text: "Chào, mình là Yuri" }), false);
+  assert.equal(sentByBot("uY", { text: "Xin chào bạn" }), false);
+});
