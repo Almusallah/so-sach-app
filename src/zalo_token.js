@@ -27,6 +27,7 @@ const SKEW_MS = 5 * 60_000;
 const APP_ID = () => process.env.ZALO_APP_ID || null;
 const APP_SECRET = () => process.env.ZALO_APP_SECRET || null;
 
+export const refreshHealth = { lastError: null };
 let inFlight = null;   // single-flight: una sola richiesta di refresh alla volta
 
 function current() {
@@ -131,11 +132,26 @@ export async function getAccessToken({ force = false } = {}) {
 
   if (!inFlight) {
     inFlight = refresh(t.refreshToken)
-      .catch((e) => { console.error("zalo token:", e.message); return current(); })
+      .then((r) => { refreshHealth.lastError = null; return r; })
+      .catch((e) => {
+        console.error("zalo token:", e.message);
+        refreshHealth.lastError = { at: new Date().toISOString() };
+        return current();
+      })
       .finally(() => { inFlight = null; });
   }
   const out = await inFlight;
   return out?.accessToken || null;
+}
+
+// Il refresh_token muore se nessuno lo usa per mesi. Finché il server si
+// riavviava di continuo lo rinnovavano i riavvii; ora che resta acceso, un
+// periodo senza messaggi lascerebbe scadere la catena: si rinnova due volte al
+// giorno, e un rinnovo fallito si vede su /healthz/bot prima che lo scopra un utente.
+export function keepTokenFresh(everyMs = 12 * 60 * 60_000) {
+  const t = setInterval(() => { if (current()?.refreshToken) getAccessToken({ force: true }).catch(() => {}); }, everyMs);
+  t.unref?.();
+  return t;
 }
 
 export function tokenStatus() {

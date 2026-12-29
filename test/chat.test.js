@@ -46,7 +46,9 @@ describe("dicembre: una persona nuova", () => {
     await b.say("t4", "đồng ý");
     const r = await b.event("t4", "user_send_image", { attachments: [{ payload: { url: "http://127.0.0.1:1/x.jpg" } }] });
     assert.match(r, /không phải do ảnh của bạn/);
-    assert.deepEqual((await b.api("/healthz")).body.problems, ["photo_reader"]);
+    const h = await b.api("/healthz"), bot = await b.api("/healthz/bot");
+    assert.deepEqual([h.status, h.body.problems], [200, ["photo_reader"]], "Render non deve riavviare per questo");
+    assert.deepEqual([bot.status, bot.body.problems], [503, ["photo_reader"]]);
   });
 
   test("sửa: có cancella, không lo dice, il silenzio non cancella", async () => {
@@ -68,6 +70,14 @@ describe("dicembre: una persona nuova", () => {
     assert.match(await b.say("t6", "thu 100k"), /ĐỒNG Ý/, "anche l'accettazione è sparita");
   });
 
+  test("un numero di telefono è una richiesta di contatto, non un importo", async () => {
+    for (const t of ["0901234567", "0901 234 567", "+84 901 234 567"]) {
+      const r = await b.say("tel", t);
+      assert.match(r, /Yuri/, t);
+      assert.ok(!/thu|chi|đ là/i.test(r.replace(/trả lời/g, "")), r);
+    }
+  });
+
   test("web: senza termini non si scrive, con i termini sì, e l'importo si legge come nel bot", async () => {
     const q = "?uid=wchat1";
     const no = await b.api("/api/ledger" + q, { method: "POST", body: { type: "thu", amountText: "2tr4", date: "2026-12-29" } });
@@ -86,6 +96,20 @@ describe("dicembre: una persona nuova", () => {
     assert.equal(reg.body.moved, 1);
     assert.equal((await b.api("/api/ledger", { token: reg.body.token })).body.entries.length, 1);
     assert.equal((await b.api("/api/ledger" + q)).body.entries.length, 0);
+  });
+
+  test("al login le voci di prova entrano solo se la persona lo chiede", async () => {
+    const q = "?uid=wchat2", { version } = (await b.api("/api/config")).body.terms;
+    await register(b, "0911000005");
+    await b.api("/api/terms/accept" + q, { method: "POST", body: { version } });
+    await b.api("/api/ledger" + q, { method: "POST", body: { type: "chi", amountText: "50k", date: "2026-12-29" } });
+    const log = await b.api("/api/auth/login", { method: "POST", body: { phone: "0911000005", pin: "246810", anonUid: "wchat2" } });
+    assert.deepEqual([log.body.moved, log.body.anonEntries], [0, 1]);
+    const { token } = log.body;
+    assert.equal((await b.api("/api/ledger", { token })).body.entries.length, 0);
+    assert.equal((await b.api("/api/auth/adopt", { method: "POST", token, body: { anonUid: "wchat2" } })).body.moved, 1);
+    assert.equal((await b.api("/api/ledger", { token })).body.entries.length, 1);
+    assert.equal((await b.api("/api/auth/adopt", { method: "POST", token, body: { anonUid: "u:0911000001" } })).body.moved, 0, "mai il libro di un altro");
   });
 
   test("sessione scaduta: 401, mai il libro anonimo", async () => {

@@ -19,7 +19,7 @@ import { matchCommand, matchCommandFuzzy, matchLangCommand, normalize, menuText,
 import { makePendingStore } from "./src/pending.js";
 import { buildDeclaration, taxStatus } from "./src/declaration.js";
 import { TERMS_VERSION, TERMS_URL, termsAccepted, termsRecord, termsText, isAgreement } from "./src/terms.js";
-import { bootstrapFromEnv, exchangeOaCode, getAccessToken } from "./src/zalo_token.js";
+import { bootstrapFromEnv, exchangeOaCode, getAccessToken, keepTokenFresh, refreshHealth } from "./src/zalo_token.js";
 import {
   initStore, storeMode, books, accounts, leads, settings, getBook,
   persistBook, persistAccount, persistSetting, removeBook, removeAccount,
@@ -474,6 +474,17 @@ async function acceptTermsZalo(uid, lang) {
   await sendText(uid, L(lang, "✅ Cảm ơn bạn, mình đã ghi nhận.\n\n", "✅ Thank you, noted.\n\n") + firstStepText(lang));
 }
 
+// Ogni foto costa una chiamata AI: un tetto per persona e uno per tutti.
+const photoUse = { day: "", all: 0, by: new Map() };
+function takePhotoQuota(uid, perUser = 40, total = 400) {
+  const day = todayVN();
+  if (photoUse.day !== day) Object.assign(photoUse, { day, all: 0, by: new Map() });
+  const n = photoUse.by.get(uid) || 0;
+  if (n >= perUser || photoUse.all >= total) return false;
+  photoUse.by.set(uid, n + 1); photoUse.all++;
+  return true;
+}
+
 async function onPhoto(uid, url, lang) {
   // Una nuova foto scarta qualunque proposta rimasta in sospeso: se restasse
   // viva, un "1" tardivo salverebbe la voce VECCHIA sbagliata.
@@ -491,6 +502,11 @@ async function onPhoto(uid, url, lang) {
   if (!termsAccepted(books[zaloBookUid(uid)])) {
     pendingTerms.put(uid, { photoUrl: url });
     await sendText(uid, termsText(lang, L(lang, "📷 ảnh hoá đơn bạn vừa gửi", "📷 the receipt photo you just sent")));
+    return;
+  }
+  if (!takePhotoQuota(uid)) {
+    await sendText(uid, L(lang, "📷 Hôm nay bạn đã gửi nhiều ảnh rồi, mai mình đọc tiếp nhé. Giờ bạn gõ số tiền giúp mình, ví dụ \"chi 500k\".",
+      "📷 That's a lot of photos for one day; I'll read more tomorrow. For now please type the amount, e.g. \"chi 500k\"."));
     return;
   }
   let entry;
@@ -646,6 +662,12 @@ async function onText(uid, rawText) {
   // 1) Codice di collegamento valido? PRIMA di tutto il resto, fuzzy compreso.
   const linkRes = /^[A-Z0-9]{6}$/.test(rawText.toUpperCase()) ? consumeLinkCode(rawText, uid) : null;
   if (linkRes) return linkZalo(uid, linkRes, lang);
+
+  // 1b) Un numero di telefono è una richiesta di contatto, non 901 milioni.
+  if (/^(0|\+?84)\d{9}$/.test(rawText.replace(/[\s.-]/g, ""))) {
+    await sendText(uid, await handoffLine(uid, rawText, lang));
+    return;
+  }
 
   // 2) Cambio lingua: ESATTO dopo normalize, mai fuzzy (commands.js).
   const langSwitch = matchLangCommand(rawText);
@@ -981,11 +1003,13 @@ app.get("/api/config", (_req, res) =>
 // ---- Auth ----------------------------------------------------------------------
 // Le voci provate da anonimo sullo stesso browser seguono la persona nel suo
 // account; il libro di esempio no.
-async function adoptAnon(anonUid, phone) {
+const anonEntries = (anonUid) => {
   const uid = String(anonUid || "");
-  if (!SANDBOX_UID.test(uid) || uid === "demo") return 0;
-  const mine = books[uid]?.entries?.filter((e) => !e.sample) || [];
-  if (!mine.length) return 0;
+  return SANDBOX_UID.test(uid) && uid !== "demo" ? (books[uid]?.entries || []).filter((e) => !e.sample).length : 0;
+};
+async function adoptAnon(anonUid, phone) {
+  if (!anonEntries(anonUid)) return 0;
+  const uid = String(anonUid);
   const out = await mergeBooksDurable(uid, "u:" + phone, (src, dst) => {
     const list = (src?.entries || []).filter((e) => !e.sample);
     if (!dst.entries.length && src?.profile?.category) dst.profile.category = src.profile.category;
@@ -1022,9 +1046,12 @@ const loginPhoneLimit = rateLimit({ windowMs: 15 * 60_000, max: 10, name: "login
 app.post("/api/auth/login", loginIpLimit, loginPhoneLimit, async (req, res) => {
   const out = login(req.body || {});
   if (out.error) return res.status(400).json({ error: out.error });
-  const moved = await adoptAnon(req.body?.anonUid, out.account.phone);
-  res.json({ ok: true, token: out.token, account: publicAccount(out.account), moved });
+  // In un account che esiste già le voci di prova entrano solo se la persona lo
+  // chiede (POST /api/auth/adopt): il suo libro vero non si sporca da solo.
+  res.json({ ok: true, token: out.token, account: publicAccount(out.account), moved: 0, anonEntries: anonEntries(req.body?.anonUid) });
 });
+app.post("/api/auth/adopt", requireAuth, async (req, res) =>
+  res.json({ ok: true, moved: await adoptAnon(req.body?.anonUid, req.phone) }));
 
 app.get("/api/auth/me", (req, res) =>
   res.json({ ok: true, account: publicAccount(req.account), subActive: subActive(req.account) }));
@@ -1626,13 +1653,22 @@ app.get("/api/agent/client/:phone/export.csv", requireAuth, (req, res) => {
 
 // 200 finché il processo vive (Render lo usa per i deploy); `problems` dice se
 // il bot sta davvero rispondendo. Un controllo esterno guarda quello.
-app.get("/healthz", (_req, res) => {
+const botProblems = () => {
   const zalo = tokenStatus();
-  const problems = [
-    ...(zalo.configured && zalo.expired && !zalo.hasRefresh ? ["zalo_token"] : []),
+  return [
+    ...(refreshHealth.lastError || (zalo.configured && zalo.expired && !zalo.hasRefresh) ? ["zalo_token"] : []),
     ...(sendHealth.lastError ? ["zalo_send"] : []),
     ...(health.extract ? ["photo_reader"] : []),
   ];
+};
+// 503 quando il bot non sta rispondendo: per un controllo che avvisa Yuri. MAI
+// da usare come health check di Render, che riavvierebbe il server in tondo.
+app.get("/healthz/bot", (_req, res) => {
+  const problems = botProblems();
+  res.status(problems.length ? 503 : 200).json({ ok: !problems.length, problems });
+});
+app.get("/healthz", (_req, res) => {
+  const zalo = tokenStatus(), problems = botProblems();
   res.json({ ok: true, problems, revision: process.env.RENDER_GIT_COMMIT || null, store: storeMode(),
     billing: payosEnabled() ? "payos" : "pilot", assistant: assistantEnabled(), zalo, lastSendError: sendHealth.lastError, lastPhotoError: health.extract });
 });
@@ -1651,6 +1687,7 @@ const mode = await initStore(DATA_DIR);
 // I token Zalo vivono nello store (il refresh_token ruota): le env sono solo
 // il seme del primo avvio. Va dopo initStore, che popola `settings`.
 await bootstrapFromEnv();
+keepTokenFresh();
 app.listen(PORT, () =>
   console.log(`📒 Sổ Sạch http://localhost:${PORT} (extraction: ${extractionMode()}, zalo: ${zaloEnabled()}, store: ${mode}, billing: ${payosEnabled() ? "payos" : "pilot"})`));
 

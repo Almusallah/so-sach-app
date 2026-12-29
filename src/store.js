@@ -50,6 +50,9 @@ export async function initStore(dataDir) {
       // Senza ascoltatore, una connessione caduta a riposo (riavvio del DB)
       // è un evento "error" non gestito: spegneva il server.
       pool.on("error", (e) => console.error("store: connessione Postgres persa:", e.message));
+      // Solo il TIPO d'indirizzo: serve a sapere se la porta pubblica del
+      // database si può chiudere senza spegnere il servizio.
+      console.log("store: Postgres su rete", /@[^/@]*\.render\.com/.test(process.env.DATABASE_URL) ? "PUBBLICA" : "interna");
       await pool.query(`CREATE TABLE IF NOT EXISTS docs (
         kind text NOT NULL, key text NOT NULL, doc jsonb NOT NULL,
         updated_at timestamptz DEFAULT now(), PRIMARY KEY (kind, key))`);

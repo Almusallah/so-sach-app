@@ -88,3 +88,18 @@ test("un messaggio scritto a mano da Yuri si distingue da quelli del bot", async
   assert.equal(sentByBot("uX", { text: "Chào, mình là Yuri" }), false);
   assert.equal(sentByBot("uY", { text: "Xin chào bạn" }), false);
 });
+
+test("un comando suggerito che il parser non legge non arriva a nessuno", () => {
+  assert.ok(cleanReply('Bạn gõ "thu 500k" nhé.'));
+  assert.ok(cleanReply('Sổ ghi "thu chi" giúp bạn.'), "senza cifre non è un comando");
+  assert.equal(cleanReply('Bạn gõ "thu 12xyz" nhé.'), null);
+});
+
+test("il prompt dice la legge verificata, non quella vecchia", () => {
+  const p = systemPrompt();
+  assert.match(p, /01\/TKN-CNKD/);
+  assert.match(p, /31\/01\/2027/);
+  assert.match(p, /KHÔNG phải nộp tờ khai quý/);
+  assert.match(p, /TNCN chỉ tính trên phần vượt 1 tỷ/);
+  assert.ok(!/vẫn phải nộp tờ khai/i.test(p));
+});

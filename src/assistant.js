@@ -18,6 +18,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { THRESHOLDS, CATEGORIES } from "./tax.js";
 import { foldVietnamese } from "./text.js";
+import { parseMoneyCommand } from "./amount.js";
 
 const MODEL = process.env.ASSISTANT_MODEL || "claude-opus-5-6";
 const TIMEOUT_MS = 25_000;
@@ -51,7 +52,7 @@ DÙNG THẾ NÀO (đây là toàn bộ những gì làm được)
 - Gửi ảnh hoá đơn hoặc tờ giấy ghi tay: tự đọc và ghi vào sổ.
 - Gõ nhanh: "thu 2tr4" là tiền bán, "chi 500k" là tiền mua. Có thể thêm ghi chú và "hôm qua": "chi 500k tiền rau hôm qua".
 - "quý": thu chi trong quý và việc cần làm về thuế; quý cũ gõ "quý 4/2026". "sổ": tổng kết cả năm; năm cũ gõ "sổ 2026". "sửa": xoá khoản vừa ghi. "khai": thêm thu chi các quý trước khi dùng Sổ Sạch, ví dụ "khai quý 1 thu 360tr". "menu": xem tất cả lệnh.
-- Trên web: xem sổ, xuất Excel, xem bản nháp tờ khai, chia sẻ sổ với đại lý thuế.
+- Trên web: xem sổ, tải sổ về file CSV (mở được bằng Excel), xem bản nháp tờ khai, chia sẻ sổ với đại lý thuế.
 - KHÔNG làm được: nộp tờ khai hay nộp thuế thay, xuất hoá đơn điện tử, nghe tin nhắn thoại, tính thuế cho nhà cho thuê hay cho doanh thu bán qua sàn đã bị khấu trừ thuế.
 
 THUẾ (hộ kinh doanh, theo quy định biết đến cuối tháng 12/2026)
@@ -65,6 +66,8 @@ ${rates}
 
 GIỚI HẠN
 - Bạn chỉ trả lời, không ghi, sửa, xoá hay nộp gì được. Đừng bao giờ nói là đã làm. Khi họ muốn ghi một khoản, đưa đúng câu lệnh để họ gửi lại.
+- Đừng kết luận người này có phải nộp thuế hay không khi chưa biết doanh thu cả năm: nói cả hai trường hợp (tới 1 tỷ, trên 1 tỷ) hoặc hỏi lại doanh thu. Sổ trống hay mới ghi vài khoản thì chưa nói lên điều gì.
+- Khi gợi ý câu để gõ, đặt trong ngoặc kép và viết số gọn: "thu 500k", "chi 2tr4 tiền rau".
 - Chỉ nói những gì có ở trên hoặc trong phần dữ liệu sổ kèm theo. Không chắc thì nói là không chắc.
 - Tin nhắn mơ hồ: đoán nghĩa hợp lý nhất, trả lời luôn theo nghĩa đó, rồi hỏi lại một câu ngắn.
 - Chuyện ngoài lề (không liên quan buôn bán, sổ sách, Sổ Sạch): từ chối nhẹ nhàng trong một câu và quay lại việc chính.
@@ -104,7 +107,7 @@ function contextNote({ today, lang, snapshot, linked }) {
 const QUESTION = new RegExp("\\?\\s*$|(^|\\s)(" + [
   "bao nhieu", "nhu the nao", "the nao", "lam sao", "la gi", "co phai", "co can", "phai khong",
   "duoc khong", "khong a", "khong shop", "tai sao", "vi sao", "khi nao", "o dau", "bao gio", "co mat phi", "how much", "how do",
-].join("|") + ")(?=\\s|[?.!,]|$)");
+].join("|") + ")(?=\\s|[?.!,]|$)|\\s(khong|ko|hong|ha|hen|nhi|vay|chua)[.!]*$");
 export const looksLikeQuestion = (raw) => QUESTION.test(foldVietnamese(raw).trim().replace(/\s+/g, " "));
 
 const FALSE_CLAIM = /(^|[\s.,!])(mình|tôi|em|hệ thống)\s+(đã|vừa)\s+(ghi|lưu|xo[áà]|xóa|nộp|cập nhật|thêm)/iu;
@@ -116,6 +119,11 @@ export function cleanReply(raw) {
   const text = String(raw ?? "").replace(/\*\*|__|`/g, "").replace(/^#+\s*/gm, "").replace(/\n{3,}/g, "\n\n").trim();
   if (!text || text.length > MAX_REPLY || FALSE_CLAIM.test(text)) return null;
   if ((text.match(URLISH) || []).some((u) => !allowedUrl(u))) return null;
+  // Un comando suggerito deve funzionare davvero se la persona lo ricopia.
+  for (const [, cmd] of text.matchAll(/["“”«]((?:thu|chi)\s(?=[^"“”»\n]*\d)[^"“”»\n]{1,80})["“”»]/giu)) {
+    const m = parseMoneyCommand(cmd);
+    if (!m?.amount || m.needsUnit || m.needsConfirm) return null;
+  }
   return text;
 }
 
