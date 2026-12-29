@@ -32,7 +32,7 @@ services:
     healthCheckPath: /healthz
     envVars:
       - key: NODE_VERSION
-        value: 23.9.0
+        value: 24.24.0   # LTS; 23 no longer gets security fixes
       - key: ANTHROPIC_API_KEY
         sync: false
       # Postgres connection string for so-sach-db — set in the dashboard.
@@ -41,3 +41,12 @@ services:
         sync: false
       - key: SESSION_SECRET
         sync: false
+      # AI assistant for free-text questions on Zalo: "on" to enable.
+      - key: ASSISTANT
+        sync: false
+      # Zalo user id that gets "someone needs a person" notices from the bot.
+      - key: OWNER_ZALO_ID
+        sync: false
+      # Only while re-authorising the Zalo OA; remove afterwards.
+      # - key: ZALO_OA_SETUP
+      #   value: "1"
