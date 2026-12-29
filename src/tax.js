@@ -141,32 +141,35 @@ export function yearPicture(entries, { year, now = new Date() } = {}) {
     : pace === null ? "early" : "under";
   return { ...base, days, partial, projection: pace ?? revenue, pace, status };
 }
-export const owesQuarterly = (pic) => pic.status === "crossed" || pic.status === "mayCross";
 
 // Imposte di UN trimestre, metodo percentuale sui ricavi.
 //   GTGT: su tutti i ricavi del trimestre.
 //   TNCN: solo sulla parte dell'anno che supera la soglia (Luật 109/2025, điều
 //         7), quindi serve sapere quanto si era incassato prima.
+//   L'obbligo comincia dal trimestre in cui il ricavo cumulato supera la soglia
+//   (NĐ 68/2026, điều 8): prima di quello `reached` è false e l'imposta è zero.
 export function quarterlyTax(entries, categoryKey, { year, q, now = new Date() } = {}) {
   const cat = Object.hasOwn(CATEGORIES, categoryKey || "") ? CATEGORIES[categoryKey] : CATEGORIES.services_goods;
   const pic = yearPicture(entries, { year, now });
   const rates = { vat: cat.vat, pit: cat.pit };
-  const exempt = !owesQuarterly(pic);
-  const none = { vat: 0, pit: 0, pitCut: 0, total: 0, exempt, rates, known: true, crossedHere: false, pic };
-  if (exempt) return none;
-
-  const annual = Math.max(pic.revenue, pic.pace ?? 0);
-  if (annual > revenueMethodMax(pic.year)) return { ...none, known: false };
-
   let before = 0;
   for (let i = 1; i < q; i++) before += totals(entries, { year: pic.year, q: i }).revenue;
   const revenue = totals(entries, { year: pic.year, q }).revenue;
   const over = (n) => Math.max(0, n - THRESHOLDS.taxFree);
+  const reached = over(before + revenue) > 0;
+  const none = { vat: 0, pit: 0, pitCut: 0, total: 0, exempt: !reached, rates, known: true, crossedHere: false, pic };
+  if (!reached) return none;
+
+  // Contano i ricavi REGISTRATI: una stima oltre il tetto è un avviso, non un
+  // motivo per tacere l'imposta.
+  const annual = pic.revenue, cap = revenueMethodMax(pic.year);
+  if (annual > cap) return { ...none, known: false };
+
   const pitFull = Math.round((over(before + revenue) - over(before)) * cat.pit);
   const pitCut = Math.round(pitFull * pitCutRate(pic.year, annual));
   const vat = Math.round(revenue * cat.vat);
   return { ...none, vat, pit: pitFull - pitCut, pitCut, total: vat + pitFull - pitCut,
-    crossedHere: q > 1 && over(before) === 0 && over(before + revenue) > 0 };
+    crossedHere: q > 1 && over(before) === 0, mayPassCap: (pic.pace ?? 0) > cap ? cap : 0 };
 }
 
 // Stato soglie per la dashboard ("ti stai avvicinando a…").

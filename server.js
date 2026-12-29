@@ -18,7 +18,7 @@ import { zaloEnabled, verifyWebhook, webhookSecretStatus, sendText, sentByBot, f
 import { matchCommand, matchCommandFuzzy, matchLangCommand, normalize, menuText, firstStepText, parseKhaiCommand, parsePeriod, suggestCommands, suggestionText } from "./src/commands.js";
 import { makePendingStore } from "./src/pending.js";
 import { buildDeclaration, taxStatus } from "./src/declaration.js";
-import { TERMS_VERSION, termsAccepted, termsRecord, termsText, isAgreement } from "./src/terms.js";
+import { TERMS_VERSION, TERMS_URL, termsAccepted, termsRecord, termsText, isAgreement } from "./src/terms.js";
 import { bootstrapFromEnv, exchangeOaCode, getAccessToken } from "./src/zalo_token.js";
 import {
   initStore, storeMode, books, accounts, leads, settings, getBook,
@@ -597,7 +597,7 @@ async function onText(uid, rawText) {
     }
     if (held) pendingTerms.put(uid, held);
   } else if (isAgreement(rawText) && !YES_PENDING(uid)) {
-    await sendText(uid, L(lang, "✅ Bạn đã đồng ý rồi. ", "✅ You have already agreed. ") + firstStepText(lang));
+    await sendText(uid, L(lang, "✅ Bạn đã đồng ý rồi, cứ ghi tiếp nhé. Ví dụ: \"thu 500k\".", "✅ You have already agreed. Go ahead, e.g. \"thu 500k\"."));
     return;
   }
 
@@ -685,7 +685,7 @@ async function onText(uid, rawText) {
   if (khai || cmd === "khai") return onKhai(uid, rawText, khai || { help: true }, lang);
 
   if (cmd === "year") {
-    if (!entries.length) { await sendText(uid, firstStepText(lang)); return; }
+    if (!entries.length) { await sendText(uid, emptyBookText(uid, lang)); return; }
     const Y = period?.year || viewPeriod(entries, now).year;
     const next = !period && Y < cur.year ? yearPicture(entries, { year: cur.year, now }) : null;
     await sendText(uid, formatYearMessage(yearPicture(entries, { year: Y, now }), lang, next));
@@ -693,7 +693,7 @@ async function onText(uid, rawText) {
   }
 
   if (cmd === "quarter") {
-    if (!entries.length) { await sendText(uid, firstStepText(lang)); return; }
+    if (!entries.length) { await sendText(uid, emptyBookText(uid, lang)); return; }
     const p = period || viewPeriod(entries, now);
     const past = !period && (p.year !== cur.year || p.q !== cur.q);
     // In coda a "quý": re-prompt claim di UNA riga per gli uid non collegati.
@@ -721,7 +721,16 @@ async function onText(uid, rawText) {
   }
   // Niente di riconosciuto e niente assistente: a libro vuoto un esempio da
   // copiare, altrimenti il menu.
-  await sendText(uid, entries.length ? menuText({ linked: !!findAccountByZaloId(uid), lang }) : firstStepText(lang));
+  await sendText(uid, entries.length ? menuText({ linked: !!findAccountByZaloId(uid), lang }) : emptyBookText(uid, lang));
+}
+// Libro vuoto: o c'è una voce che aspetta "đồng ý", o serve un primo esempio.
+function emptyBookText(uid, lang) {
+  const held = pendingTerms.take(uid);
+  if (!held) return firstStepText(lang);
+  pendingTerms.put(uid, held);
+  return L(lang, `⏳ Còn chờ bạn trả lời ĐỒNG Ý để ghi:\n`, `⏳ Waiting for your AGREE to record:\n`) +
+    (held.entries ? entriesPreview(held.entries, lang) : held.text || L(lang, "📷 ảnh hoá đơn", "📷 the receipt photo")) +
+    L(lang, `\n\nĐiều khoản: ${TERMS_URL}`, `\n\nTerms: ${TERMS_URL}`);
 }
 const YES_PENDING = (uid) => [pendingDeletes, pendingPhotos, pendingMoney].some((s) => s.has(uid));
 

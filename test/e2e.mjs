@@ -7,6 +7,7 @@ import http from "node:http";
 // alla sezione 8b per fabbricare un token già scaduto (il gancio test-mint
 // del server conia solo token freschi).
 import { mintClaimToken } from "../src/claim.js";
+import { setClock } from "./clock.mjs";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { once } from "node:events";
@@ -14,17 +15,20 @@ import { join } from "node:path";
 
 // Porte nella fascia 3530-3539 riservata ai test di questo repo (bot/backend):
 // le altre corsie di lavoro girano server propri in parallelo su fasce diverse.
+// Le voci sono del Q3/2026: anche l'orologio, o il test muore al cambio trimestre.
+const NOW = "2026-09-20T03:00:00Z";
+setClock(NOW);
 const PORT = 3530, BASE = `http://127.0.0.1:${PORT}`;
 // Porta del finto Apps Script (sezione 8): il server lo raggiunge solo perché
 // SHEETS_TEST_HOSTS whitelist-a 127.0.0.1 — in produzione la env non esiste.
 const FPORT = 3531;
 const TEST_DATA_DIR = mkdtempSync(join(tmpdir(), "sosach-e2e-"));
-const env = { ...process.env, PORT, NODE_ENV: "test", SESSION_SECRET: "test-secret-e2e",
+const env = { ...process.env, PORT, NODE_ENV: "test", FAKE_NOW: NOW, SESSION_SECRET: "test-secret-e2e",
   DATABASE_URL: "", ANTHROPIC_API_KEY: "", ZALO_OA_ACCESS_TOKEN: "", ZALO_OA_REFRESH_TOKEN: "", ZALO_APP_ID: "", ZALO_APP_SECRET: "", DATA_DIR: TEST_DATA_DIR,
   SHEETS_TEST_HOSTS: "127.0.0.1", SHEETS_DEBOUNCE_MS: "1000" };
 
 let fake = null;   // finto ricevitore Apps Script, acceso nella sezione 8
-const srv = spawn("node", ["server.js"], { env, stdio: ["ignore", "pipe", "pipe"] });
+const srv = spawn("node", ["--import", "./test/clock.mjs", "server.js"], { env, stdio: ["ignore", "pipe", "pipe"] });
 // TUTTO ciò che il server scrive (stdout E stderr) si conserva: la sezione 9
 // lo passa al setaccio per il secret — un log che lo contenesse finirebbe
 // dritto nei log di Render, leggibili da chiunque abbia accesso alla dashboard.
@@ -74,7 +78,7 @@ try {
 
   const phone = "0900" + String(Date.now()).slice(-6);
   const reg = await api("/api/auth/register", { method: "POST",
-    body: JSON.stringify({ phone, pin: "246810", name: "Quán Cà Phê Cô Ba" }) });
+    body: JSON.stringify({ acceptTerms: true, phone, pin: "246810", name: "Quán Cà Phê Cô Ba" }) });
   check("registrazione hộ kinh doanh", () => assert.equal(reg.status, 200));
   token = reg.body.token;
   check("la registrazione restituisce un token", () => assert.ok(token));
@@ -117,6 +121,8 @@ try {
   check("il libro porta lo stato soglie", () => assert.ok(led.body.thresholds?.taxFree));
 
   // --- 3. la dichiarazione -------------------------------------------------
+  // Il libro parte a luglio: per un verdetto servono anche i primi due trimestri.
+  await api("/api/opening", { method: "POST", body: JSON.stringify({ year: 2026, quarters: { 1: { revenue: 150_000_000 }, 2: { revenue: 150_000_000 } } }) });
   const dec = await api("/api/declaration?year=2026&q=3");
   const D = dec.body;
   if (process.env.DEBUG) {
@@ -127,7 +133,7 @@ try {
       "\n  D.revenue:", D.revenue, "exempt:", D.exempt, "projection@thresholds:", led.body.thresholds.projection);
   }
   check("01/CNKD si genera", () => assert.equal(dec.status, 200));
-  check("periodo corretto", () => assert.equal(D.period, "Quý 3 năm 2026"));
+  check("periodo corretto", () => assert.equal(D.period, "Năm 2026"));
   check("è marcata BẢN NHÁP", () => assert.match(D.form, /BẢN NHÁP|DRAFT/));
   check("porta il disclaimer đại lý thuế", () => assert.match(D.disclaimer, /đại lý thuế/));
   check("categoria ăn uống = 3% VAT + 1,5% TNCN", () =>
@@ -138,10 +144,11 @@ try {
     assert.equal(D.revenue, led.body.entries.filter(e => e.type === "thu" && e.date >= "2026-07-01" && e.date <= "2026-09-30")
       .reduce((a, e) => a + e.amount, 0)));
 
-  check("sotto il miliardo → esente ma dichiarazione dovuta", () => {
+  check("sotto il miliardo → niente imposta, niente dichiarazione trimestrale", () => {
     assert.equal(D.exempt, true);
     assert.equal(D.total, 0);
-    assert.match(D.exemptNote, /vẫn phải nộp tờ khai/);
+    assert.equal(D.kind, "notice");
+    assert.ok(!/vẫn phải nộp tờ khai/.test(JSON.stringify(D)));
   });
 
   // --- 4. chi supera il miliardo paga -------------------------------------
@@ -153,12 +160,13 @@ try {
   const dec2 = (await api("/api/declaration?year=2026&q=3")).body;
   check("superata la soglia → non più esente", () => assert.equal(dec2.exempt, false));
   check("VAT = 3% del ricavo trimestrale", () => assert.equal(dec2.vat, Math.round(dec2.revenue * 0.03)));
-  check("TNCN = 1,5% del ricavo trimestrale", () => assert.equal(dec2.pit, Math.round(dec2.revenue * 0.015)));
+  check("TNCN = 1,5% della sola parte oltre 1 tỷ, meno il 30%", () =>
+    assert.equal(dec2.pit, Math.round((dec2.yearRevenue - 1_000_000_000) * 0.015 * 0.7)));
   check("totale = VAT + TNCN", () => assert.equal(dec2.total, dec2.vat + dec2.pit));
 
   // --- 5. il trimestre sbagliato non si mescola ---------------------------
   const q2 = (await api("/api/declaration?year=2026&q=2")).body;
-  check("Q2 resta vuoto (nessuna contaminazione fra trimestri)", () => assert.equal(q2.revenue, 0));
+  check("Q2 resta quello dichiarato (nessuna contaminazione fra trimestri)", () => assert.equal(q2.revenue, 150_000_000));
   const y25 = (await api("/api/declaration?year=2025&q=3")).body;
   check("l'anno scorso resta vuoto", () => assert.equal(y25.revenue, 0));
 
@@ -166,7 +174,7 @@ try {
   const phone2 = "0901" + String(Date.now()).slice(-6);
   const savedTok = token;
   token = (await api("/api/auth/register", { method: "POST",
-    body: JSON.stringify({ phone: phone2, pin: "135791", name: "Quán Mới Mở Sổ" }) })).body.token;
+    body: JSON.stringify({ acceptTerms: true, phone: phone2, pin: "135791", name: "Quán Mới Mở Sổ" }) })).body.token;
   await api("/api/profile", { method: "POST", body: JSON.stringify({ category: "services_goods" }) });
 
   // Un mese di registrazioni vere per un quán da 120 triệu/mese.
@@ -197,7 +205,7 @@ try {
   check("il Q1 dichiarato produce una tờ khai compilabile", () => {
     assert.equal(dq1.revenue, 360_000_000);
     assert.equal(dq1.declaredRevenue, 360_000_000, "e dice che è tutto autodichiarato");
-    assert.equal(dq1.exempt, false, "sopra soglia → non esente");
+    assert.equal(dq1.yearStatus, "mayCross", "840 + 120 triệu a settembre: avviato a superare");
   });
   const dq3 = (await api("/api/declaration?year=2026&q=3")).body;
   check("il Q3 mescola dichiarato e documentato, e li distingue", () => {
@@ -317,7 +325,7 @@ try {
   check("payload: tab Tổng hợp con i motori fiscali", () => {
     const s = lastPush.sheets["Tổng hợp"];
     assert.deepEqual(s[0].slice(0, 5), ["", "Q1", "Q2", "Q3", "Q4"]);
-    assert.ok(s.find((r) => r[0] === "Hạn nộp tờ khai"), "la scadenza della dichiarazione");
+    assert.ok(s.find((r) => /^Hạn (nộp tờ khai|thông báo)/.test(r[0])), "la scadenza");
   });
   check("la risposta della config NON contiene il secret", () => {
     const j = JSON.stringify(cfgd.body);
@@ -353,8 +361,8 @@ try {
   // due richieste parallele leggevano entrambe il lastPushAt vecchio (si
   // aggiorna solo a push finito) e passavano entrambe il throttle. Ora la
   // seconda deve vedere il push in volo e ricevere 429.
-  console.log("  ⏳ throttle: attesa 10 s per il push manuale…");
-  await new Promise((r) => setTimeout(r, 10_200));
+  srv.kill("SIGUSR2");                              // l'orologio del server avanza di 11 s
+  await new Promise((r) => setTimeout(r, 100));
   const [mA, mB] = await Promise.all([
     api("/api/sheets/push", { method: "POST" }),
     api("/api/sheets/push", { method: "POST" }),
@@ -378,7 +386,10 @@ try {
   await api("/webhooks/zalo", { method: "POST", body: JSON.stringify({
     event_name: "user_send_text", sender: { id: ZUID },
     message: { text: "thu 2tr4", msg_id: "m-claim-1" }, timestamp: Date.now() }) });
-  await new Promise((r) => setTimeout(r, 600));   // l'ACK precede l'elaborazione
+  await new Promise((r) => setTimeout(r, 200));   // l'ACK precede l'elaborazione
+  const agree = (id) => api("/webhooks/zalo", { method: "POST", body: JSON.stringify({
+    event_name: "user_send_text", sender: { id }, message: { text: "đồng ý", msg_id: "m-ok-" + id }, timestamp: Date.now() }) });
+  await agree(ZUID); await new Promise((r) => setTimeout(r, 200));
 
   const savedTok8b = token; token = null;
   const t1 = (await api(`/api/claim/test-mint/${ZUID}`)).body.token;
@@ -406,7 +417,7 @@ try {
   // re-mint: t2 ha invalidato t1
   const claimPhone = "0902" + String(Date.now()).slice(-6);
   const oldTok = await api("/api/claim", { method: "POST",
-    body: JSON.stringify({ token: t1, phone: claimPhone, pin: "246813" }) });
+    body: JSON.stringify({ acceptTerms: true, token: t1, phone: claimPhone, pin: "246813" }) });
   check("token superato dal re-mint → 4xx, nessun account creato", () => {
     assert.ok(oldTok.status >= 400, "status " + oldTok.status);
     assert.equal(oldTok.body.code, "invalid");
@@ -415,14 +426,14 @@ try {
   // manomissione: un carattere della firma
   const tam = t2.slice(0, -1) + (t2.endsWith("A") ? "B" : "A");
   const tampered = await api("/api/claim", { method: "POST",
-    body: JSON.stringify({ token: tam, phone: claimPhone, pin: "246813" }) });
+    body: JSON.stringify({ acceptTerms: true, token: tam, phone: claimPhone, pin: "246813" }) });
   check("token manomesso → 4xx invalid", () => {
     assert.ok(tampered.status >= 400);
     assert.equal(tampered.body.code, "invalid");
   });
 
   // percorso felice: registrazione + merge del libro zalo nell'account
-  const claimed = await api("/api/claim", { method: "POST", body: JSON.stringify({
+  const claimed = await api("/api/claim", { method: "POST", body: JSON.stringify({ acceptTerms: true,
     token: t2, phone: claimPhone, pin: "246813", name: "Quán Claim E2E" }) });
   check("claim felice: account nuovo + libro Zalo fuso", () => {
     assert.equal(claimed.status, 200);
@@ -444,7 +455,7 @@ try {
 
   // riuso del token appena consumato
   const reuse = await api("/api/claim", { method: "POST",
-    body: JSON.stringify({ token: t2, phone: claimPhone, pin: "246813" }) });
+    body: JSON.stringify({ acceptTerms: true, token: t2, phone: claimPhone, pin: "246813" }) });
   check("token riusato → 4xx used", () => {
     assert.ok(reuse.status >= 400);
     assert.equal(reuse.body.code, "used");
@@ -454,7 +465,7 @@ try {
   const oldMint = mintClaimToken("zexp" + Date.now(), {
     secret: "test-secret-e2e", now: Date.now() - 73 * 60 * 60 * 1000 });
   const expired = await api("/api/claim", { method: "POST",
-    body: JSON.stringify({ token: oldMint, phone: "0903000111", pin: "246813" }) });
+    body: JSON.stringify({ acceptTerms: true, token: oldMint, phone: "0903000111", pin: "246813" }) });
   check("token scaduto (72h) → 4xx expired", () => {
     assert.ok(expired.status >= 400);
     assert.equal(expired.body.code, "expired");
@@ -474,13 +485,14 @@ try {
   const zEvent = (event_name) => api("/webhooks/zalo", { method: "POST", body: JSON.stringify({
     event_name, sender: { id: ZFIX },
     message: { msg_id: `m-fix-${++zmsg}` }, timestamp: Date.now() }) });
-  const settle = () => new Promise((r) => setTimeout(r, 600));   // l'ACK precede l'elaborazione
+  const settle = () => new Promise((r) => setTimeout(r, 200));   // l'ACK precede l'elaborazione
   const zCount = async () => {
     const t = (await api(`/api/claim/test-mint/${ZFIX}`)).body.token;
     return (await api(`/api/claim/preview/${t}`)).body.entries;
   };
 
   await zText("thu 2tr4"); await settle();
+  await agree(ZFIX); await settle();
   await zText("CHỈ PHÍ 500 NGHĨN cà phê hồm quà"); await settle();
   const beforeFix = await zCount();
   check("premessa: il libro Zalo ha 2 voci", () => assert.equal(beforeFix, 2));
@@ -585,12 +597,12 @@ try {
   await api("/webhooks/zalo", { method: "POST", body: JSON.stringify({
     event_name: "user_send_text", sender: { id: ZDUR },
     message: { text: "thu 1tr", msg_id: "m-dur-1" }, timestamp: Date.now() }) });
-  await settle();
+  await settle(); await agree(ZDUR); await settle();
   const tDur = (await api(`/api/claim/test-mint/${ZDUR}`)).body.token;
   const durPhone = "0904" + String(Date.now()).slice(-6);
   await armFail(2);
   const claimFail = await api("/api/claim", { method: "POST",
-    body: JSON.stringify({ token: tDur, phone: durPhone, pin: "135790", name: "Hộ Durabilità" }) });
+    body: JSON.stringify({ acceptTerms: true, token: tDur, phone: durPhone, pin: "135790", name: "Hộ Durabilità" }) });
   check("claim con persist fallito → 503, mai un token di sessione", () => {
     assert.equal(claimFail.status, 503);
     assert.ok(!claimFail.body.token, "nessuna sessione per un account non durevole");
@@ -600,7 +612,7 @@ try {
   check("l'account fantasma NON esiste (rollback completo)", () =>
     assert.ok(ghostLogin.status >= 400, "login deve fallire, status " + ghostLogin.status));
   const claimRetry = await api("/api/claim", { method: "POST",
-    body: JSON.stringify({ token: tDur, phone: durPhone, pin: "135790", name: "Hộ Durabilità" }) });
+    body: JSON.stringify({ acceptTerms: true, token: tDur, phone: durPhone, pin: "135790", name: "Hộ Durabilità" }) });
   check("il claim ritentato con lo STESSO link riesce e fonde il libro", () => {
     assert.equal(claimRetry.status, 200);
     assert.equal(claimRetry.body.moved, 1, "la voce Zalo è migrata al retry");
@@ -610,13 +622,13 @@ try {
   const regPhone = "0905" + String(Date.now()).slice(-6);
   await armFail(2);                                   // legacy in register() + durevole
   const regFail = await api("/api/auth/register", { method: "POST",
-    body: JSON.stringify({ phone: regPhone, pin: "112233", name: "Hộ Reg Durabilità" }) });
+    body: JSON.stringify({ acceptTerms: true, phone: regPhone, pin: "112233", name: "Hộ Reg Durabilità" }) });
   check("registrazione con persist fallito → 503 senza token", () => {
     assert.equal(regFail.status, 503);
     assert.ok(!regFail.body.token);
   });
   const regRetry = await api("/api/auth/register", { method: "POST",
-    body: JSON.stringify({ phone: regPhone, pin: "112233", name: "Hộ Reg Durabilità" }) });
+    body: JSON.stringify({ acceptTerms: true, phone: regPhone, pin: "112233", name: "Hộ Reg Durabilità" }) });
   check("la registrazione ritentata riesce (nessun 'số này đã đăng ký' fantasma)", () =>
     assert.equal(regRetry.status, 200));
   token = savedTok8d;
@@ -630,7 +642,7 @@ try {
   // l'đại lý e il suo cliente
   const agPhone = "0906" + String(Date.now()).slice(-6);
   const agReg = await api("/api/auth/register", { method: "POST",
-    body: JSON.stringify({ phone: agPhone, pin: "778899", role: "agent", name: "Đại Lý E2E" }) });
+    body: JSON.stringify({ acceptTerms: true, phone: agPhone, pin: "778899", role: "agent", name: "Đại Lý E2E" }) });
   const agToken = agReg.body.token;
   const agCode = agReg.body.account?.agentCode;
   check("registrazione đại lý → codice invito DLxxxx", () =>
@@ -638,7 +650,7 @@ try {
 
   const clPhone = "0907" + String(Date.now()).slice(-6);
   const clReg = await api("/api/auth/register", { method: "POST",
-    body: JSON.stringify({ phone: clPhone, pin: "665544", role: "ho", name: "Hộ Của Đại Lý", agentCode: agCode }) });
+    body: JSON.stringify({ acceptTerms: true, phone: clPhone, pin: "665544", role: "ho", name: "Hộ Của Đại Lý", agentCode: agCode }) });
   const clToken = clReg.body.token;
   token = clToken;
   await api("/api/ledger", { method: "POST", body: JSON.stringify({
@@ -648,7 +660,7 @@ try {
 
   // il conto principale (con Sheets configurato in sezione 8) entra nel roster
   token = savedTok8e;
-  const linked = await api("/api/link-agent", { method: "POST", body: JSON.stringify({ code: agCode }) });
+  const linked = await api("/api/link-agent", { method: "POST", body: JSON.stringify({ code: agCode, confirm: true }) });
   check("l'hộ si collega all'đại lý col codice invito", () => assert.equal(linked.status, 200));
 
   token = agToken;
@@ -676,7 +688,7 @@ try {
   const agDecl = await api(`/api/agent/client/${clPhone}/declaration?year=2026&q=3`);
   check("l'đại lý produce la 01/CNKD del cliente (Q3/2026)", () => {
     assert.equal(agDecl.status, 200);
-    assert.match(agDecl.body.form, /01\/CNKD/);
+    assert.match(agDecl.body.form, /BẢN NHÁP/);
     assert.equal(agDecl.body.revenue, 5_000_000, "la voce thu del 15/07 è nel Q3");
     assert.equal(agDecl.body.taxpayer, "Hộ Của Đại Lý");
     assert.equal(agDecl.body.agent?.name, "Đại Lý E2E", "il preparatore è l'đại lý");
@@ -698,7 +710,7 @@ try {
   // confini: un ALTRO đại lý non vede questo cliente; un hộ non è un đại lý
   const ag2Phone = "0908" + String(Date.now()).slice(-6);
   const ag2 = await api("/api/auth/register", { method: "POST",
-    body: JSON.stringify({ phone: ag2Phone, pin: "998877", role: "agent", name: "Đại Lý Estraneo" }) });
+    body: JSON.stringify({ acceptTerms: true, phone: ag2Phone, pin: "998877", role: "agent", name: "Đại Lý Estraneo" }) });
   token = ag2.body.token;
   const foreign = await api(`/api/agent/client/${clPhone}/declaration`);
   const foreignCsv = await api(`/api/agent/client/${clPhone}/export.csv`);

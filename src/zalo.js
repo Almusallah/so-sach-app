@@ -206,9 +206,10 @@ export function formatQuarterMessage(d, lang = "vi") {
     `${en ? "Left (thu − chi)" : "Còn lại (thu − chi)"}: ${vnd(d.net)}`,
   ];
   if (d.kind === "notice") L.push(`${en ? `Year ${d.year}, in` : `Cả năm ${d.year}, thu`}: ${vnd(d.yearRevenue)}`);
-  if (d.declaredRevenue) L.push(en
-    ? `(${vnd(d.declaredRevenue)} of it is tự khai: self-declared, no receipts)`
-    : `(trong đó ${vnd(d.declaredRevenue)} là tự khai, chưa có chứng từ)`);
+  const declared = d.kind === "notice" ? d.yearDeclaredRevenue : d.declaredRevenue;
+  if (declared) L.push(en
+    ? `(${vnd(declared)} of it is tự khai: self-declared, no receipts)`
+    : `(trong đó ${vnd(declared)} là tự khai, chưa có chứng từ)`);
   if (d.kind === "quarterly" && d.taxKnown) {
     // In Việt Nam il separatore decimale è la VIRGOLA: "1,5%", non "1.5%".
     const pct = (r) => { const s = (r * 100).toFixed(1).replace(".0", ""); return en ? s : s.replace(".", ","); };
@@ -217,7 +218,7 @@ export function formatQuarterMessage(d, lang = "vi") {
       `  • TNCN ${pct(d.rates.pit)}%: ${vnd(d.pit)}`);
   }
   L.push("", ...d.notes.map((n) => "• " + (en ? n.en : n.vi)));
-  if (d.kind === "quarterly") L.push("", `🗓️ ${en ? "Hạn nộp tờ khai (filing deadline)" : "Hạn nộp tờ khai"}: ${vnDate(d.deadline)}`);
+  if (d.kind === "quarterly" && d.due) L.push("", `🗓️ ${en ? "Hạn nộp tờ khai (filing deadline)" : "Hạn nộp tờ khai"}: ${vnDate(d.deadline)}`);
   L.push("", en
     ? "Draft from your own entries: you check it before filing."
     : "Bản nháp từ số bạn ghi: bạn kiểm tra lại trước khi nộp nhé.");
@@ -260,8 +261,10 @@ const DATE_NOTE_EN = {
   guessed: "⚠️ I couldn't read the date, so I used today. Reply \"undo\" if wrong.",
 };
 
+// "Khách lẻ" è il segnaposto del cliente occasionale: nella conferma è rumore.
+const who = (e) => [e.counterparty === "Khách lẻ" ? "" : e.counterparty, e.description].filter(Boolean).join(", ");
 const entryLine = (e, en) => `${e.type === "thu" ? (en ? "📈 IN" : "📈 THU") : (en ? "📉 OUT" : "📉 CHI")} ${vnd(e.amount)}` +
-  ([e.counterparty, e.description].filter(Boolean).length ? ` · ${[e.counterparty, e.description].filter(Boolean).join(", ")}` : "") +
+  (who(e) ? ` · ${who(e)}` : "") +
   ` · ${vnDate(e.date)}`;
 export const entriesPreview = (entries, lang = "vi") => entries.map((e) => entryLine(e, lang === "en")).join("\n");
 

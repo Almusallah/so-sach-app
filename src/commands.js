@@ -81,7 +81,7 @@ export const COMMANDS = [
     label_vi: 'Gõ "quý"',
     desc_vi: "thu chi trong quý và việc cần làm về thuế (quý cũ: gõ \"quý 4/2026\")",
     label_en: 'Type "quarter"',
-    desc_en: "the quarter's totals and what to do about tax (older: \"quarter 4/2026\")",
+    desc_en: "the quarter's totals, provisional tax or yearly notice, tờ khai deadline (older: \"quarter 4/2026\")",
   },
   {
     // "so nam nay": l'etichetta del pulsante OA "📒 Sổ năm nay" post-normalize

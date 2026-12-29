@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { todayVN, realDate, normalizeReceiptDate, addDaysVN } from "../src/vndate.js";
 import { validate, parseVndAmount } from "../src/extract.js";
 import { parseMoneyCommand, parseAmount } from "../src/amount.js";
-import { totals, quarterOf, quarterlyTax, projectAnnual, thresholdStatus, nextDeadline, CATEGORIES } from "../src/tax.js";
+import { totals, quarterOf, quarterlyTax, projectAnnual, yearPicture, thresholdStatus, nextDeadline, duePeriod, CATEGORIES } from "../src/tax.js";
 import { sosachScore } from "../src/score.js";
 
 // ---- Fuso orario ------------------------------------------------------------
@@ -286,33 +286,72 @@ test("quarterOf: i confini di trimestre", () => {
   assert.equal(quarterOf(new Date("2026-12-31T12:00:00Z")).label, "Q4/2026");
 });
 
-test("quarterlyTax: aliquote per le tre categorie (L.48/2024 GTGT + L.109/2025 TNCN, valori ex Circ. 40/2021)", () => {
-  const over = 2_000_000_000; // sopra soglia → imposta dovuta
-  assert.deepEqual(
-    (({ vat, pit, total, exempt }) => ({ vat, pit, total, exempt }))(quarterlyTax(100_000_000, "distribution", over)),
-    { vat: 1_000_000, pit: 500_000, total: 1_500_000, exempt: false });      // 1% + 0,5%
-  assert.deepEqual(
-    (({ vat, pit, total }) => ({ vat, pit, total }))(quarterlyTax(100_000_000, "services_goods", over)),
-    { vat: 3_000_000, pit: 1_500_000, total: 4_500_000 });                    // 3% + 1,5%
-  assert.deepEqual(
-    (({ vat, pit, total }) => ({ vat, pit, total }))(quarterlyTax(100_000_000, "services", over)),
-    { vat: 5_000_000, pit: 2_000_000, total: 7_000_000 });                    // 5% + 2%
+// Un libro con lo stesso incasso ogni mese dell'anno.
+const steady = (year, perMonth, months = 12) => Array.from({ length: months }, (_, i) => (
+  { id: `s${year}-${i}`, type: "thu", amount: perMonth, date: q(year, i + 1, 15), provenance: "photo" }));
+const JAN5 = new Date("2027-01-05T03:00:00Z");
+
+test("quarterlyTax: aliquote per le tre categorie, sul trimestre oltre soglia", () => {
+  const es = steady(2026, 200_000_000);              // 2,4 tỷ: nel Q4 si è già oltre 1 tỷ
+  const of = (cat) => (({ vat, pit, pitCut, total }) => ({ vat, pit, pitCut, total }))(quarterlyTax(es, cat, { year: 2026, q: 4, now: JAN5 }));
+  assert.deepEqual(of("distribution"), { vat: 6_000_000, pit: 2_100_000, pitCut: 900_000, total: 8_100_000 });      // 1% + 0,5% -30%
+  assert.deepEqual(of("services_goods"), { vat: 18_000_000, pit: 6_300_000, pitCut: 2_700_000, total: 24_300_000 }); // 3% + 1,5% -30%
+  assert.deepEqual(of("services"), { vat: 30_000_000, pit: 8_400_000, pitCut: 3_600_000, total: 38_400_000 });       // 5% + 2% -30%
 });
 
-test("quarterlyTax: sotto 1 tỷ è ESENTE ma la dichiarazione resta dovuta", () => {
-  const r = quarterlyTax(100_000_000, "services_goods", 900_000_000);
-  assert.equal(r.exempt, true);
-  assert.equal(r.total, 0);
+test("quarterlyTax: la TNCN dell'anno è solo sulla parte oltre 1 tỷ", () => {
+  // 1,5 tỷ: base TNCN 500 triệu × 1,5% = 7,5 triệu, meno il 30% = 5,25 triệu.
+  const es = steady(2026, 125_000_000);
+  const qs = [1, 2, 3, 4].map((n) => quarterlyTax(es, "services_goods", { year: 2026, q: n, now: JAN5 }));
+  assert.equal(qs.reduce((a, x) => a + x.pit, 0), 5_250_000);
+  assert.deepEqual(qs.map((x) => x.exempt), [true, true, false, false], "l'obbligo parte dal trimestre che supera la soglia");
+  assert.deepEqual(qs.map((x) => x.crossedHere), [false, false, true, false]);
 });
 
-test("quarterlyTax: la soglia è >=, non >", () => {
-  assert.equal(quarterlyTax(1000, "services", 999_999_999).exempt, true);
-  assert.equal(quarterlyTax(1000, "services", 1_000_000_000).exempt, false);
+test("soglia: 1 tỷ esatto è ancora esente, un đồng in più no", () => {
+  const one = (amount) => quarterlyTax([{ type: "thu", amount, date: "2026-02-01" }], "services", { year: 2026, q: 1, now: JAN5 });
+  assert.equal(one(1_000_000_000).exempt, true);
+  assert.equal(one(1_000_000_001).exempt, false);
+  assert.equal(thresholdStatus(1_000_000_000).taxFree.crossed, false);
+});
+
+test("oltre il tetto del metodo a percentuale non si inventa un'imposta", () => {
+  const t26 = quarterlyTax(steady(2026, 300_000_000), "services_goods", { year: 2026, q: 4, now: JAN5 });
+  assert.deepEqual([t26.known, t26.total], [false, 0], "3,6 tỷ nel 2026");
+  const t27 = quarterlyTax(steady(2027, 300_000_000), "services_goods", { year: 2027, q: 4, now: new Date("2028-01-05T03:00:00Z") });
+  assert.equal(t27.known, true, "dal 2027 il tetto è 10 tỷ");
 });
 
 test("quarterlyTax: categoria sconosciuta ricade su ăn uống, non su zero", () => {
-  const r = quarterlyTax(100_000_000, "inventata", 2_000_000_000);
-  assert.equal(r.rates.vat, CATEGORIES.services_goods.vat);
+  for (const cat of ["inventata", undefined, "toString"])
+    assert.equal(quarterlyTax([], cat, { year: 2026, q: 1, now: JAN5 }).rates.vat, CATEGORIES.services_goods.vat);
+});
+
+// ---- Capodanno: il giorno in cui un prodotto fiscale si rompe ---------------
+test("yearPicture: il 1° gennaio un incasso NON supera la soglia", () => {
+  const p = yearPicture([{ type: "thu", amount: 3_000_000, date: "2027-01-01" }], { now: new Date("2027-01-01T03:00:00Z") });
+  assert.equal(p.status, "early");
+  assert.ok(p.projection < 1_000_000_000);
+});
+
+test("yearPicture: un anno chiuso vale quello che ha, senza proiezioni", () => {
+  const p = yearPicture(steady(2026, 39_000_000), { year: 2026, now: JAN5 });
+  assert.deepEqual([p.status, p.projection, p.revenue], ["under", 468_000_000, 468_000_000]);
+});
+
+test("yearPicture: libro vuoto, iniziato tardi, oltre soglia, avviato a superarla", () => {
+  const dec29 = new Date("2026-12-29T03:00:00Z"), aug = new Date("2026-08-19T03:00:00Z");
+  assert.equal(yearPicture([], { now: dec29 }).status, "empty");
+  assert.equal(yearPicture([{ type: "thu", amount: 145_000_000, date: "2026-12-01" }], { now: dec29 }).status, "partial");
+  assert.equal(yearPicture([{ type: "thu", amount: 1_200_000_000, date: "2026-08-10" }], { now: aug }).status, "crossed");
+  assert.equal(yearPicture(steady(2026, 100_000_000, 8), { now: aug }).status, "mayCross");
+});
+
+test("duePeriod: nel mese dopo la chiusura si guarda il trimestre chiuso", () => {
+  const at = (d) => (({ year, q }) => `${q}/${year}`)(duePeriod(new Date(d + "T03:00:00Z")));
+  assert.deepEqual(["2026-12-31", "2027-01-01", "2027-01-31", "2027-02-01", "2027-04-10", "2027-05-01"].map(at),
+    ["4/2026", "4/2026", "4/2026", "1/2027", "1/2027", "2/2027"]);
+  assert.equal(at("2026-12-31") === "4/2026" && duePeriod(new Date("2026-12-31T18:00:00Z")).year, 2026, "mezzanotte di Saigon");
 });
 
 test("projectAnnual + thresholdStatus: chi supera il miliardo viene visto", () => {
@@ -326,11 +365,20 @@ test("projectAnnual + thresholdStatus: chi supera il miliardo viene visto", () =
 test("nextDeadline: ultimo giorno del mese successivo al trimestre", () => {
   assert.deepEqual(nextDeadline(new Date("2026-08-19T00:00:00Z")),
     { quarter: "Q3/2026", deadline: "2026-10-31" });
+  assert.deepEqual(nextDeadline(new Date("2027-01-15T00:00:00Z")),
+    { quarter: "Q4/2026", deadline: "2027-01-31" });
   assert.deepEqual(nextDeadline(new Date("2026-02-10T00:00:00Z")),
     { quarter: "Q1/2026", deadline: "2026-04-30" });
 });
 
 // ---- Punteggio --------------------------------------------------------------
+test("sosachScore: a Capodanno un anno di libro ben tenuto non torna a zero", () => {
+  const es = steady(2026, 40_000_000);
+  const book = { entries: es, profile: { category: "services_goods" } };
+  const dec = sosachScore(book, new Date("2026-12-31T03:00:00Z")).score, jan = sosachScore(book, new Date("2027-01-01T03:00:00Z")).score;
+  assert.ok(Math.abs(dec - jan) <= 3, `${dec} → ${jan}`);
+});
+
 test("sosachScore: un libro vuoto non prende un bel voto", () => {
   const s = sosachScore({ entries: [], profile: {} });
   assert.ok(s.score <= 25, `libro vuoto = ${s.score}`);
@@ -457,7 +505,9 @@ test("declaredRevenue: la tờ khai sa dire quanta parte non ha una foto dietro"
 });
 
 // ---- Comandi del bot --------------------------------------------------------
-import { matchCommand, normalize, menuText, COMMANDS, parseKhaiCommand } from "../src/commands.js";
+import { readFileSync } from "node:fs";
+import { TERMS_VERSION } from "../src/terms.js";
+import { matchCommand, normalize, menuText, COMMANDS, parseKhaiCommand, parsePeriod } from "../src/commands.js";
 import { buildDeclaration, deadlineFor } from "../src/declaration.js";
 import { formatQuarterMessage, formatEntryMessage, vnDate } from "../src/zalo.js";
 
@@ -538,16 +588,46 @@ test('il comando "quý" risponde con quello che serve per depositare', () => {
   assert.match(msg, /GTGT 3%/);
   assert.match(msg, /TNCN 1,5%/, "virgola decimale, non punto");
   assert.match(msg, /31\/10\/2026/, "la scadenza in formato vietnamita");
-  assert.match(msg, /đại lý thuế/, "e il rimando al professionista");
+  assert.match(msg, /kiểm tra lại trước khi nộp/, "la responsabilità resta di chi deposita");
 });
 
-test('"quý" per un esente dice ESENTE ma ricorda la dichiarazione', () => {
-  const book = { profile: { name: "Quán nhỏ", category: "services_goods" }, entries: [
-    { id: "a", type: "thu", amount: 5_000_000, date: "2026-07-10", provenance: "photo" }] };
+test('"quý" sotto soglia: niente tờ khai trimestrale, una comunicazione entro il 31/01', () => {
+  const book = { profile: { name: "Quán nhỏ", category: "services_goods" }, entries: steady(2026, 30_000_000, 8) };
   const msg = formatQuarterMessage(buildDeclaration(book, { now: new Date("2026-08-19T00:00:00Z") }));
-  assert.match(msg, /dưới ngưỡng 1 tỷ/);
-  assert.match(msg, /VẪN phải nộp tờ khai/, "esente non vuol dire niente da fare");
-  assert.ok(!/Thuế tạm tính/.test(msg), "non deve mostrare un'imposta che non è dovuta");
+  assert.match(msg, /không phải nộp tờ khai quý/);
+  assert.match(msg, /01\/TKN-CNKD/);
+  assert.match(msg, /31\/01\/2027/);
+  assert.ok(!/vẫn phải nộp tờ khai|đã vượt|Thuế tạm tính|Hạn nộp tờ khai/i.test(msg), msg);
+});
+
+test("mai «đã vượt» su una stima, in nessuna lingua", () => {
+  const book = { profile: { category: "services_goods" }, entries: steady(2026, 100_000_000, 8) };
+  const d = buildDeclaration(book, { now: new Date("2026-08-19T00:00:00Z") });
+  assert.equal(d.kind, "notice");
+  assert.match(d.notes[0].vi, /có thể vượt 1 tỷ/);
+  assert.ok(!/đã vượt/.test(JSON.stringify(d)));
+});
+
+test("anno oltre soglia, trimestre prima del superamento: nessuna imposta, nessuna scadenza", () => {
+  const book = { profile: { category: "services_goods" }, entries: steady(2026, 125_000_000) };
+  const d = buildDeclaration(book, { year: 2026, q: 1, now: JAN5 });
+  assert.deepEqual([d.kind, d.taxKnown, d.due, d.total], ["quarterly", false, false, 0]);
+  assert.ok(!/Hạn nộp|Thuế tạm tính/.test(formatQuarterMessage(d)));
+});
+
+test("la versione dei termini è la stessa nella pagina e nel codice", () => {
+  const html = readFileSync(new URL("../public/dieu-khoan.html", import.meta.url), "utf8");
+  assert.equal(html.split(TERMS_VERSION).length - 1, 2, "una volta in vietnamita, una in inglese");
+});
+
+test("parsePeriod: a gennaio si chiede l'anno scorso", () => {
+  const jan = { year: 2027, q: 1 }, sep = { year: 2026, q: 3 };
+  const y = (r) => r && (r.cmd === "year" ? `Y${r.year}` : `Q${r.q}/${r.year}`);
+  for (const [raw, cur, want] of [["quý 4", jan, "Q4/2026"], ["quý 1", jan, "Q1/2027"], ["quý 4/2026", jan, "Q4/2026"], ["quy4 2026", jan, "Q4/2026"],
+    ["quý trước", jan, "Q4/2026"], ["quý trước", sep, "Q2/2026"], ["q3", sep, "Q3/2026"], ["quarter 2", sep, "Q2/2026"],
+    ["sổ 2026", jan, "Y2026"], ["sổ năm 2026", jan, "Y2026"], ["năm ngoái", jan, "Y2026"], ["year 2025", sep, "Y2025"],
+    ["quý 5", jan, null], ["sổ", jan, null], ["thu 2026", jan, null], ["2026", jan, null]])
+    assert.equal(y(parsePeriod(raw, cur)), want, raw);
 });
 
 test('"quý" dichiara quanta parte del ricavo è solo autodichiarata', () => {
@@ -562,6 +642,7 @@ test("buildDeclaration: la rotta HTTP e il bot calcolano la stessa cosa", () => 
   // Non è un test cosmetico: due implementazioni della stessa dichiarazione
   // fiscale divergono, e l'hộ deposita cifre diverse a seconda di dove guarda.
   const book = { profile: { name: "X", category: "distribution" }, entries: [
+    { id: "0", type: "thu", amount: 600_000_000, date: "2026-02-05", provenance: "photo" },
     { id: "1", type: "thu", amount: 900_000_000, date: "2026-07-05", provenance: "photo" },
     { id: "2", type: "chi", amount: 100_000_000, date: "2026-08-05", provenance: "photo" }] };
   const d = buildDeclaration(book, { year: 2026, q: 3, now: new Date("2026-08-19T00:00:00Z") });
@@ -569,8 +650,8 @@ test("buildDeclaration: la rotta HTTP e il bot calcolano la stessa cosa", () => 
   assert.equal(d.expenses, 100_000_000);
   assert.equal(d.rates.vat, 0.01);
   assert.equal(d.vat, 9_000_000);
-  assert.equal(d.pit, 4_500_000);
-  assert.equal(d.total, 13_500_000);
+  assert.equal(d.pit, 1_750_000, "500 triệu oltre soglia × 0,5% − 30%");
+  assert.equal(d.total, 10_750_000);
   assert.equal(d.deadline, "2026-10-31");
   assert.match(d.form, /BẢN NHÁP/);
 });
@@ -626,6 +707,11 @@ test("parseKhaiCommand: lo 0 esplicito passa — nelle aperture 0 = cancella", (
     { q: 2, revenue: 0, expenses: 0, hasChi: false });
   assert.deepEqual(parseKhaiCommand("khai quý 2 thu 0 chi 0"),
     { q: 2, revenue: 0, expenses: 0, hasChi: true });
+});
+
+test("parseKhaiCommand: l'anno si può scrivere, ed è quello che serve a gennaio", () => {
+  assert.deepEqual(parseKhaiCommand("khai quý 4/2026 thu 300tr"), { q: 4, year: 2026, revenue: 300_000_000, expenses: 0, hasChi: false });
+  assert.equal(parseKhaiCommand("khai quý 4 năm 2026 thu 300tr chi 50tr").year, 2026);
 });
 
 test('parseKhaiCommand: "khai" nudo o illeggibile → help, mai un importo indovinato', () => {
@@ -760,7 +846,7 @@ test("matchCommandFuzzy: i guardrail — soldi, cifre, codici, input corti", () 
 
 // ---- Alias inglesi nel registro ---------------------------------------------
 test("matchCommand: gli alias inglesi arrivano allo stesso ramo", () => {
-  for (const t of ["quarter", "QUARTER", "q3", "tax"]) assert.equal(matchCommand(t), "quarter", t);
+  for (const t of ["quarter", "QUARTER", "tax"]) assert.equal(matchCommand(t), "quarter", t);
   for (const t of ["year", "book", "summary", "Book "]) assert.equal(matchCommand(t), "year", t);
   for (const t of ["undo", "delete", "fix", "UNDO"]) assert.equal(matchCommand(t), "fix", t);
   for (const t of ["commands", "start", "help"]) assert.equal(matchCommand(t), "menu", t);
@@ -811,7 +897,7 @@ test("formatEntryMessage EN: nota sulla data e piè di pagina, come in VN", () =
   const swapped = formatEntryMessage({ ...entry, dateNote: "swapped" }, "en");
   assert.match(swapped, /swapped/);
   // la variante vietnamita non è cambiata
-  assert.match(formatEntryMessage(entry), /Trả lời "sửa"/);
+  assert.match(formatEntryMessage(entry), /trả lời "sửa"/);
 });
 
 test("formatQuarterMessage EN: GTGT/TNCN/tờ khai restano vietnamiti", () => {
@@ -825,31 +911,28 @@ test("formatQuarterMessage EN: GTGT/TNCN/tờ khai restano vietnamiti", () => {
   assert.match(msg, /GTGT/, "il nome fiscale resta");
   assert.match(msg, /TNCN/, "il nome fiscale resta");
   assert.match(msg, /Hạn nộp tờ khai/, "la scadenza col suo nome vero");
-  assert.match(msg, /đại lý thuế/, "il professionista col suo nome vero");
+  assert.match(msg, /you check it before filing/);
   assert.match(msg, /31\/10\/2026/);
 });
 
-test("formatQuarterMessage EN: l'esente sa comunque di dover depositare", () => {
-  const book = { profile: { category: "services_goods" }, entries: [
-    { id: "a", type: "thu", amount: 5_000_000, date: "2026-07-10", provenance: "photo" }] };
+test("formatQuarterMessage EN: sotto soglia, la comunicazione annuale e basta", () => {
+  const book = { profile: { category: "services_goods" }, entries: steady(2026, 30_000_000, 8) };
   const msg = formatQuarterMessage(buildDeclaration(book, { now: new Date("2026-08-19T00:00:00Z") }), "en");
-  assert.match(msg, /tờ khai STILL has to be filed/);
-  assert.ok(!/Provisional tax/.test(msg));
+  assert.match(msg, /no quarterly tờ khai/);
+  assert.match(msg, /01\/TKN-CNKD/);
+  assert.ok(!/Provisional tax|STILL/.test(msg));
 });
 
-test("formatYearMessage: variante VI identica a prima, EN a parità di contenuto", () => {
-  const d = { year: 2026, revenue: 300, expenses: 50, net: 250,
-    projection: 700, crossed: false, left: 999_999_300 };
-  const vi = formatYearMessage(d);
+test("formatYearMessage: conti, stato e, a gennaio, i primi numeri dell'anno nuovo", () => {
+  const es = [...steady(2026, 125_000_000), { type: "thu", amount: 3_000_000, date: "2027-01-02" }];
+  const pic = yearPicture(es, { year: 2026, now: JAN5 }), next = yearPicture(es, { year: 2027, now: JAN5 });
+  const vi = formatYearMessage(pic, "vi", next);
   assert.match(vi, /📒 Sổ năm 2026/);
-  assert.match(vi, /Còn 999\.999\.300đ nữa/);
-  assert.match(vi, /hạn nộp tờ khai/);
-  const en = formatYearMessage(d, "en");
+  assert.match(vi, /1\.500\.000\.000đ, trên 1 tỷ: phải khai thuế theo quý/);
+  assert.match(vi, /Năm 2027 đến nay: thu 3\.000\.000đ/);
+  const en = formatYearMessage(pic, "en", next);
   assert.match(en, /Book 2026/);
-  assert.match(en, /1 tỷ threshold/);
-  assert.match(en, /hạn nộp tờ khai/, "il termine fiscale resta anche in EN");
-  const crossed = formatYearMessage({ ...d, crossed: true }, "en");
-  assert.match(crossed, /tax is due this quarter/i);
+  assert.match(en, /2027 so far/);
 });
 
 // ---- Estrazione a bassa confidenza: la proposta e la sua attesa -------------
@@ -1099,8 +1182,7 @@ test('nudge cablato in "quý" e "sổ": appare solo con MEINVOICE_REF_CODE', () 
       date: `2026-07-${String((d % 30) + 1).padStart(2, "0")}`, provenance: "photo" });
   }
   const now = new Date("2026-08-19T00:00:00Z");
-  const yearD = (proj) => ({ year: 2026, revenue: 800_000_000, expenses: 0,
-    net: 800_000_000, projection: proj, crossed: proj >= 1_000_000_000, left: 0 });
+  const yearD = (rev) => yearPicture([{ type: "thu", amount: rev, date: "2026-07-01" }], { year: 2026, now });
 
   const saved = process.env.MEINVOICE_REF_CODE;
   try {
