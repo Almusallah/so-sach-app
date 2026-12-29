@@ -446,12 +446,18 @@ test("applyOpening: SOSTITUISCE, non accumula — e non tocca gli altri trimestr
   assert.equal(totals(b.entries, { year: 2026, q: 1 }).revenue, 100, "Q1 dichiarato prima resta");
 });
 
-test("applyOpening: 0 cancella l'apertura", () => {
+test("applyOpening: 0 su un trimestre passato vuol dire «non vendevo», vuoto non tocca niente", () => {
   const b = freshBook();
   applyOpening(b, { year: 2026, quarters: { 1: { revenue: 100, expenses: 50 } } }, TODAY);
   assert.equal(b.entries.length, 2);
   applyOpening(b, { year: 2026, quarters: { 1: { revenue: 0, expenses: 0 } } }, TODAY);
-  assert.equal(b.entries.length, 0);
+  assert.deepEqual(b.entries.map((e) => [e.type, e.amount]), [["thu", 0]]);
+  assert.equal(openingOf(b, 2026)[1].noSales, true);
+});
+
+test("applyOpening: prima del 2026 valevano altre regole, si rifiuta", () => {
+  const b = freshBook(), out = applyOpening(b, { year: 2025, quarters: { 1: { revenue: 90_000_000 } } }, TODAY);
+  assert.deepEqual([out.old, b.entries.length], [true, 0]);
 });
 
 test("applyOpening: un trimestre futuro viene rifiutato E segnalato, mai ignorato", () => {
@@ -576,7 +582,7 @@ test("deadlineFor: ogni trimestre, non solo quello in corso", () => {
 });
 
 test('il comando "quý" risponde con quello che serve per depositare', () => {
-  const book = { profile: { name: "Quán Cô Ba", category: "services_goods" }, entries: [] };
+  const book = { profile: { name: "Quán Cô Ba", category: "services_goods", categoryAt: "2026-07-01" }, entries: [] };
   for (let d = 0; d < 40; d++) {
     book.entries.push({ id: "e" + d, type: "thu", amount: 30_000_000,
       date: `2026-07-${String((d % 30) + 1).padStart(2, "0")}`, provenance: "photo" });
@@ -901,7 +907,7 @@ test("formatEntryMessage EN: nota sulla data e piè di pagina, come in VN", () =
 });
 
 test("formatQuarterMessage EN: GTGT/TNCN/tờ khai restano vietnamiti", () => {
-  const book = { profile: { name: "Quán Cô Ba", category: "services_goods" }, entries: [] };
+  const book = { profile: { name: "Quán Cô Ba", category: "services_goods", categoryAt: "2026-07-01" }, entries: [] };
   for (let d = 0; d < 40; d++) {
     book.entries.push({ id: "e" + d, type: "thu", amount: 30_000_000,
       date: `2026-07-${String((d % 30) + 1).padStart(2, "0")}`, provenance: "photo" });
@@ -1208,4 +1214,77 @@ test('nudge cablato in "quý" e "sổ": appare solo con MEINVOICE_REF_CODE', () 
     if (saved === undefined) delete process.env.MEINVOICE_REF_CODE;
     else process.env.MEINVOICE_REF_CODE = saved;
   }
+});
+
+// ---- Revisione di dicembre 2026: mai un verdetto con dei buchi ---------------------
+import { parseKhaiList, parseQuarterTotal, totalOf, parseCorrection } from "../src/commands.js";
+const DEC29 = new Date("2026-12-29T03:00:00Z");
+const thu = (date, amount, extra = {}) => ({ id: date + amount, type: "thu", amount, date, provenance: "manual", ...extra });
+const saldo = (q, amount, y = 2026) => thu(`${y}-${String(q * 3 - 2).padStart(2, "0")}-15`, amount, { provenance: "declared" });
+const statusOf = (entries, now = DEC29, year) => yearPicture(entries, { now, year }).status;
+
+test("yearPicture: una spesa di gennaio non copre l'anno", () => {
+  const nov = [thu("2026-11-05", 60_000_000), thu("2026-12-05", 60_000_000)];
+  assert.notEqual(statusOf(nov), "under");
+  assert.equal(statusOf([...nov, { ...thu("2026-01-10", 200_000), type: "chi" }]), statusOf(nov));
+});
+
+test("yearPicture: trimestri vuoti = niente verdetto; «non vendevo» invece conta", () => {
+  assert.deepEqual(yearPicture([saldo(1, 100_000_000)], { now: DEC29 }).missing, [2, 3, 4]);
+  assert.equal(statusOf([saldo(1, 100_000_000)]), "partial");
+  assert.equal(statusOf([saldo(1, 400_000_000), saldo(4, 400_000_000)], JAN5, 2026), "mayCross");
+  assert.equal(statusOf([saldo(1, 0), saldo(2, 0), saldo(3, 100_000_000), saldo(4, 100_000_000)], JAN5, 2026), "under");
+  // uno zero dichiarato in un trimestre con vendite vere non spezza il conto
+  assert.equal(statusOf([saldo(1, 100_000_000), saldo(2, 0), thu("2026-04-02", 90_000_000), saldo(3, 90_000_000), saldo(4, 90_000_000)], JAN5, 2026), "under");
+});
+
+test("scadenza: chi supera a ottobre deve il Q4, mai il Q3", () => {
+  const book = { profile: { category: "services_goods", categoryAt: "x" }, entries: [saldo(1, 300_000_000), saldo(2, 300_000_000), saldo(3, 350_000_000), thu("2026-10-05", 100_000_000)] };
+  const q3 = buildDeclaration(book, { year: 2026, q: 3, now: new Date("2026-10-10T03:00:00Z") });
+  assert.deepEqual([q3.due, q3.deadline], [false, null]);
+  assert.deepEqual([q3.firstDue.q, q3.firstDue.deadline], [4, "2027-01-31"]);
+});
+
+test("aliquote: senza mestiere scelto si chiede, col mestiere si calcola", () => {
+  const entries = [1, 2, 3, 4].map((q) => saldo(q, 600_000_000));
+  const ask = formatQuarterMessage(buildDeclaration({ profile: { category: "services_goods" }, entries }, { now: DEC29 }));
+  assert.match(ask, /Bạn kinh doanh gì\?/);
+  assert.ok(!/Thuế tạm tính/.test(ask));
+  const shop = formatQuarterMessage(buildDeclaration({ profile: { category: "distribution", categoryAt: "x" }, entries }, { now: DEC29 }));
+  assert.match(shop, /Thuế tạm tính: 8\.100\.000đ/);
+});
+
+test("prima del 2026: nessun verdetto con le regole nuove", () => {
+  const book = { profile: {}, entries: [1, 2, 3, 4].map((q) => saldo(q, 90_000_000, 2025)) };
+  const d = buildDeclaration(book, { year: 2025, q: 4, now: DEC29 });
+  assert.ok(!/01\/TKN-CNKD|không phải nộp thuế/.test(JSON.stringify(d.notes)));
+});
+
+test("khai: più trimestri, solo spese, importo senza unità", () => {
+  const two = [{ q: 1, revenue: 1e8, expenses: 0, hasChi: false }, { q: 3, revenue: 2e8, expenses: 5e7, hasChi: true }];
+  for (const t of ["khai quý 1 thu 100tr quý 3 thu 200tr chi 50tr", "khai quý 1 thu 100tr\nkhai quý 3 thu 200tr chi 50tr", "khai\nquý 1 thu 100tr\nquý 3 thu 200tr chi 50tr"])
+    assert.deepEqual(parseKhaiList(t), two, t);
+  assert.deepEqual(parseKhaiList("khai quý 2 chi 100tr"), [{ q: 2, revenue: null, expenses: 1e8, hasChi: true }]);
+  assert.deepEqual(parseKhaiList("khai quý 3 thu 380"), { help: true, unit: "380" });
+  assert.deepEqual(parseKhaiList("khai"), { help: true });
+  assert.equal(parseKhaiList("khai trương thu 2tr")?.length, undefined);
+  assert.equal(parseKhaiList("thu 500k"), null);
+});
+
+test("totali di un trimestre o di un mese non sono incassi di oggi", () => {
+  assert.deepEqual(parseQuarterTotal("quý 1 thu 360tr"), { q: 1, revenue: 360_000_000, expenses: 0, hasChi: false });
+  assert.deepEqual(parseQuarterTotal("quý 3/2026 bán được 200 triệu"), { q: 3, year: 2026, revenue: 200_000_000, expenses: 0, hasChi: false });
+  for (const t of ["quý 1", "quý khách trả 500k", "thu 500k", "quý 7 thu 1tr"]) assert.equal(parseQuarterTotal(t), null, t);
+  assert.deepEqual(["tháng 8 bán được 45tr", "cả năm bán 800tr", "thu 45tr tháng 8", "thu 500k"].map(totalOf), [8, "year", null, null]);
+});
+
+test("parseCorrection: corregge, o è una riparazione?", () => {
+  for (const [t, want] of [
+    ["sửa thành 500k", { amount: 500_000 }], ["sửa lại thu 500k", { amount: 500_000, type: "thu" }], ["sửa 500k", { amount: 500_000 }],
+    ["sửa thu 500k thành 600k", { amount: 600_000, old: 500_000 }], ["sửa thành chi 500k", { amount: 500_000, type: "chi" }],
+    ["xoá khoản 1tr", { del: true, old: 1_000_000 }], ["xoá khoản vừa ghi", { del: true }], ["huỷ 500k", { del: true, old: 500_000 }],
+    ["nhầm rồi, 500k mới đúng", { amount: 500_000 }], ["ghi nhầm", { del: true }], ["sửa lại giúp em cái đó với", { unclear: true }],
+    ["sửa", null], ["xoá", null], ["sửa xe 200k", null], ["sửa quạt hỏng 150k", null], ["sửa chữa tủ lạnh 1tr", null], ["huỷ đơn 200k", null],
+    ["xoá dữ liệu", null], ["thu 500k", null], ["chi 200k sửa xe", null], ["đổi gas 400k", null],
+  ]) assert.deepEqual(parseCorrection(t), want, t);
 });

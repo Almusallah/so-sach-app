@@ -6,7 +6,7 @@
 //  Il fetch e le rotte stanno in server.js — così questo file si testa senza
 //  accendere un server e senza mai parlare con Google.
 // ============================================================================
-import { totals, duePeriod, partsOf } from "./tax.js";
+import { totals, viewPeriod, partsOf } from "./tax.js";
 import { buildDeclaration } from "./declaration.js";
 import { todayVN } from "./vndate.js";
 
@@ -46,19 +46,21 @@ export function buildSheetsPayload(book, { now = new Date() } = {}) {
                  e.counterparty || "", e.description || "", e.source || "", e.provenance || ""]);
   }
 
-  const { year } = duePeriod(now);   // a gennaio il riepilogo utile è l'anno da chiudere
+  const { year } = viewPeriod(entries, now);   // a gennaio il riepilogo utile è l'anno da chiudere
   const perQ = [1, 2, 3, 4].map((q) => totals(entries, { year, q }));
   const yearT = totals(entries, { year });
-  const decl = buildDeclaration(book, { now, web: true });
+  const decl = buildDeclaration(book, { now, via: "web" });
 
   const summary = [
     ["", "Q1", "Q2", "Q3", "Q4", `Năm ${year}`],
     ["Thu", ...perQ.map((t) => t.revenue), yearT.revenue],
     ["Chi", ...perQ.map((t) => t.expenses), yearT.expenses],
     ["Còn lại (thu − chi)", ...perQ.map((t) => t.net), yearT.net],
-    [`Thuế tạm tính Q${decl.quarter}/${decl.year}`, "", "", "", "", decl.taxKnown ? decl.total : "hỏi đại lý thuế"],
-    ["Dự kiến cả năm", "", "", "", "", decl.projection],
-    [decl.kind === "notice" ? "Hạn thông báo doanh thu năm" : "Hạn nộp tờ khai", "", "", "", "", decl.deadline],
+    [`Thuế tạm tính Q${decl.quarter}/${decl.year}`, "", "", "", "",
+      decl.kind === "notice" || decl.firstDue ? 0 : decl.taxKnown ? decl.total : "hỏi đại lý thuế"],
+    ["Dự kiến cả năm", "", "", "", "", decl.projection ?? "chưa đủ số liệu"],
+    [decl.kind === "notice" ? "Hạn thông báo doanh thu năm" : `Hạn nộp tờ khai quý ${decl.firstDue?.q ?? decl.quarter}`, "", "", "", "",
+      decl.firstDue?.deadline ?? decl.deadline ?? ""],
     ["Cập nhật", "", "", "", "", todayVN(now)],
   ];
 

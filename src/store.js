@@ -328,11 +328,18 @@ export function getBook(uid) {
 // in mezzo lascia al peggio un doppione visibile, mai una voce persa.
 export function removeBook(uid) {
   return enqueue("book:" + uid, async () => {
+    const was = books[uid];
     delete books[uid];
-    if (mode === "postgres" && pool) {
-      await withRetry(() => pool.query("DELETE FROM docs WHERE kind='book' AND key=$1", [uid]));
-    } else if (mode === "json") {
-      writeFileSync(FILE_BOOKS(), JSON.stringify(books, null, 2));
+    try {
+      if (mode === "postgres" && pool) {
+        await withRetry(() => pool.query("DELETE FROM docs WHERE kind='book' AND key=$1", [uid]));
+      } else if (mode === "json") {
+        await maybeFailForTest();
+        writeFileSync(FILE_BOOKS(), JSON.stringify(books, null, 2));
+      }
+    } catch (e) {
+      if (was) books[uid] = was;      // non cancellato su disco: non lo è nemmeno qui
+      throw e;
     }
   });
 }

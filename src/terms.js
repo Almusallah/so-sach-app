@@ -14,8 +14,16 @@ export const TERMS_URL = "https://sosach.com.vn/dieu-khoan.html";
 export const termsAccepted = (book) => book?.profile?.terms?.version === TERMS_VERSION;
 export const termsRecord = (via, now = new Date()) => ({ version: TERMS_VERSION, at: now.toISOString(), via });
 
-const YES = new Set(["dong y", "toi dong y", "minh dong y", "em dong y", "dong y a", "dong y nhe", "agree", "i agree"]);
-export const isAgreement = (raw) => YES.has(normalize(raw));
+// "Tôi đồng ý nhé", "ok đồng ý", "đồng ý luôn": vale se intorno ci sono solo
+// parole di cortesia. "không đồng ý" e "đồng ý là sao" no.
+const AROUND = new Set(("a nhe nha luon roi da vang u uh uhm ok oke okay toi tui minh em ban shop anh chi con chau co cam on het hoan toan " +
+  "voi cac dieu khoan nay tren ghi di giup yes duoc dc thi i we fully and accept thanks thank you").split(" "));
+export function isAgreement(raw) {
+  if (/\?/.test(String(raw))) return false;
+  const n = normalize(raw).replace(/[^\p{L}\p{N} ]+/gu, " ").replace(/\s+/g, " ").trim();
+  const m = /(^| )(dong y|agree|agreed)( |$)/.exec(n);
+  return !!m && n.replace(m[2], " ").split(" ").filter(Boolean).every((w) => AROUND.has(w));
+}
 
 // `what`: riassunto di ciò che si registrerà dopo il sì (può mancare).
 export function termsText(lang = "vi", what = "") {

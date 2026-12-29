@@ -10,12 +10,12 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
 import {
-  THRESHOLDS, CATEGORIES, totals, quarterlyTax, yearPicture, duePeriod,
+  THRESHOLDS, CATEGORIES, FIRST_TAX_YEAR, totals, quarterlyTax, yearPicture, duePeriod, viewPeriod,
   thresholdStatus, quarterOf, nextDeadline, partsOf,
 } from "./src/tax.js";
 import { extractReceipt, extractionMode } from "./src/extract.js";
-import { zaloEnabled, verifyWebhook, webhookSecretStatus, sendText, sentByBot, fetchImageBase64, formatEntryMessage, entriesPreview, formatQuarterMessage, formatYearMessage, formatLowConfidenceMessage, tokenStatus, sendHealth } from "./src/zalo.js";
-import { matchCommand, matchCommandFuzzy, matchLangCommand, normalize, menuText, firstStepText, parseKhaiCommand, parsePeriod, suggestCommands, suggestionText } from "./src/commands.js";
+import { zaloEnabled, verifyWebhook, webhookSecretStatus, sendText, sentByBot, fetchImageBase64, formatEntryMessage, entriesPreview, formatQuarterMessage, formatYearMessage, formatLowConfidenceMessage, tradeQuestion, tokenStatus, sendHealth } from "./src/zalo.js";
+import { matchCommand, matchCommandFuzzy, matchLangCommand, normalize, menuText, firstStepText, parseKhaiList, parseQuarterTotal, totalOf, parseCorrection, parsePeriod, suggestCommands, suggestionText } from "./src/commands.js";
 import { makePendingStore } from "./src/pending.js";
 import { buildDeclaration, taxStatus } from "./src/declaration.js";
 import { TERMS_VERSION, TERMS_URL, termsAccepted, termsRecord, termsText, isAgreement } from "./src/terms.js";
@@ -28,14 +28,14 @@ import {
 import { register, login, checkPin, publicAccount, findAgentByCode, findAccountByZaloId, createLinkCode, consumeLinkCode, authOptional, requireAuth, normalizePhone } from "./src/auth.js";
 import { PLANS, payosEnabled, createPaymentLink, verifyPayosWebhook, activateSub, subActive } from "./src/billing.js";
 import { sosachScore } from "./src/score.js";
-import { parseMoneyCommand, parseAmount, completeMoney } from "./src/amount.js";
+import { parseMoneyCommand, parseAmount, completeMoney, saidYes, saidNo } from "./src/amount.js";
 import { todayVN, realDate } from "./src/vndate.js";
 import { applyOpening, openingOf, declaredRevenue, latestCorrectable } from "./src/opening.js";
 import { sampleEntries, SAMPLE_PROFILE } from "./src/sample.js";
 import { demoAgency } from "./src/demo_agency.js";
 import { validateSheetsUrl, buildSheetsPayload, makePushQueue, pushToSheet } from "./src/sheets.js";
-import { assistantEnabled, looksLikeQuestion, makeAssistant, decorate } from "./src/assistant.js";
-import { mintClaimToken, verifyClaimToken, claimPromptFor, claimReminderLine, makeClaimLinkSource } from "./src/claim.js";
+import { assistantEnabled, looksLikeQuestion, asksSomething, makeAssistant, decorate } from "./src/assistant.js";
+import { mintClaimToken, verifyClaimToken, hashClaimToken, claimPromptFor, claimReminderLine, makeClaimLinkSource } from "./src/claim.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -127,26 +127,42 @@ const zaloBookUid = (zaloId) => {
 // vedi writeZaloEntries per il re-instradamento). La destinazione è durevole
 // PRIMA della rimozione della sorgente: un crash in mezzo lascia al peggio un
 // doppione visibile al riavvio, mai una perdita.
-// Torna { ok:true, moved } oppure { ok:false, error } (niente merge avvenuto).
+// Torna { ok:true, moved, kept } oppure { ok:false, error } (niente merge avvenuto).
+// I saldi "khai" hanno un id per trimestre: se tutti e due i libri dichiarano lo
+// stesso trimestre resta quello della destinazione (sommarli raddoppiava l'anno
+// e faceva superare la soglia a chi stava sotto). `kept`: i trimestri diversi.
+function addMissing(dst, list) {
+  const have = new Map(dst.entries.map((e) => [e.id, e]));
+  const fresh = list.filter((e) => !have.has(e.id));
+  const kept = [...new Set(list.filter((e) => have.has(e.id) && have.get(e.id).amount !== e.amount)
+    .map((e) => /^open:(\d{4})Q(\d)/.exec(e.id)).filter(Boolean).map((m) => `quý ${m[2]}/${m[1]}`))];
+  dst.entries.push(...fresh);
+  return { moved: fresh.length, kept };
+}
+function adoptTrade(src, dst) {
+  if (!src?.categoryAt || dst.categoryAt) return;
+  dst.category = src.category; dst.categoryAt = src.categoryAt;
+}
 async function mergeZaloBook(zaloId, phone) {
   const srcUid = "zalo:" + zaloId, dstUid = "u:" + phone;
-  if (!books[srcUid]) return { ok: true, moved: 0 };
+  if (!books[srcUid]) return { ok: true, moved: 0, kept: [] };
   const out = await mergeBooksDurable(srcUid, dstUid, (src, dst) => {
-    if (!src) return 0;
+    if (!src) return { moved: 0, kept: [] };
     if (src.profile?.terms && !dst.profile.terms) dst.profile.terms = src.profile.terms;
-    dst.entries.push(...src.entries);
+    adoptTrade(src.profile, dst.profile);
+    const added = addMissing(dst, src.entries);
     // L'eventuale config Google Sheets migra sul libro di destinazione PRIMA
     // della rimozione: un timer di push pendente sul libro cancellato non deve
     // poterlo ricreare vuoto (Code.gs fa clearContents — spazzerebbe il foglio).
     if (src.profile?.sheets && !dst.profile.sheets) dst.profile.sheets = src.profile.sheets;
-    return src.entries.length;
+    return added;
   });
   if (!out.ok) return { ok: false, error: out.error };
   // Il libro fuso è appena cambiato (voci nuove e/o config Sheets migrata):
   // senza questo touch il foglio dell'account resta indietro fino alla
   // PROSSIMA mutazione — che può arrivare fra giorni.
   sheetsQueue.touch(dstUid);
-  return { ok: true, moved: out.result };
+  return { ok: true, ...out.result };
 }
 
 // Scrive le voci (tutte o nessuna) sul libro Zalo giusto anche quando un claim/link fonde il
@@ -251,8 +267,14 @@ const claimRegistry = {
     const b = books["zalo:" + zaloId];
     if (b) { b.claimTokenHash = hash; persistBook("zalo:" + zaloId); }
   },
-  isUsed: (zaloId) => !!findAccountByZaloId(zaloId) || !!books["zalo:" + zaloId]?.claimTokenUsedAt,
-  markUsed: (zaloId) => {
+  // I link consumati si ricordano fino alla scadenza (72 ore): scollegando Zalo
+  // il libro zalo non c'è più, e lo stesso link tornava buono.
+  isUsed: (zaloId, hash) => !!findAccountByZaloId(zaloId) || !!books["zalo:" + zaloId]?.claimTokenUsedAt
+    || (settings.claim_used?.[hash] || 0) > Date.now(),
+  markUsed: (zaloId, hash) => {
+    const now = Date.now();
+    settings.claim_used = { ...Object.fromEntries(Object.entries(settings.claim_used || {}).filter(([, exp]) => exp > now)), [hash]: now + 72 * 3600_000 };
+    persistSetting("claim_used").catch((e) => console.error("claim used:", e.message));
     const b = books["zalo:" + zaloId];
     if (b) { b.claimTokenUsedAt = new Date().toISOString(); persistBook("zalo:" + zaloId); }
   },
@@ -307,18 +329,26 @@ const CLAIM_ERROR_STATUS = { expired: 410, used: 409, invalid: 400 };
 const seenEvents = new Map();
 const EVENT_TTL_MS = 10 * 60 * 1000;
 
-// Estrazioni foto a bassa confidenza in attesa di conferma ("1" entro 10 min):
-// la voce NON è nel libro finché l'utente non conferma. In memoria per scelta,
-// come seenEvents — vedi src/pending.js per la semantica di scarto.
+// Le domande aperte del bot. Una sola alla volta (vedi ask): un "1" non deve
+// mai poter confermare la cosa sbagliata.
+//   pendingPhotos   foto poco leggibili, in fila: si chiede della prima
+//   pendingDeletes  "sửa": { entryId, edit?, fresh? }, niente cambia senza un sì
+//   pendingMoney    importo, direzione o data che mancano; { list } = più voci
+//   pendingKhai     "quý 1 thu 360tr": è un saldo di trimestre?
+//   pendingTrade    il mestiere, da cui dipende l'aliquota
+//   termsAsked      l'ultima cosa chiesta è se accetta i termini
 const pendingPhotos = makePendingStore();
-
-// Conferme di CANCELLAZIONE in sospeso ("sửa" ora chiede prima di toccare il
-// registro: un typo o un fuzzy non devono più poter cancellare una voce
-// fiscale senza un "1" esplicito). Store SEPARATO dalle foto — namespace
-// diversi, così un "1" non può mai confermare la cosa sbagliata — e in più i
-// due rami si escludono a vicenda: una nuova foto scarta la cancellazione in
-// sospeso, e un "sửa" arriva sempre DOPO che lo step 0 ha consumato la foto.
 const pendingDeletes = makePendingStore();
+const pendingMoney = makePendingStore();
+const pendingKhai = makePendingStore();
+const pendingTrade = makePendingStore({ ttlMs: 60 * 60_000 });
+const pendingWipe = makePendingStore();
+const termsAsked = makePendingStore({ ttlMs: 24 * 60 * 60_000 });
+const QUESTIONS = [pendingPhotos, pendingDeletes, pendingMoney, pendingKhai, pendingTrade, pendingWipe, termsAsked];
+function ask(uid, store, value) {
+  for (const q of QUESTIONS) if (q !== store) q.take(uid);
+  store.put(uid, value);
+}
 function alreadyHandled(key) {
   if (!key) return false;                       // senza id non possiamo dedurre: meglio processare
   const now = Date.now();
@@ -404,11 +434,12 @@ async function assistantReplied(uid, text, lang) {
   if (!assistantEnabled()) return false;
   if (assistantPaused(uid)) { console.log("assistant: in pausa, risponde una persona"); return true; }
   const book = books[zaloBookUid(uid)];
-  const { year } = quarterOf(new Date());
+  const cur = quarterOf(new Date()).year, year = book ? viewPeriod(book.entries).year : cur;
   const t = book ? totals(book.entries, { year }) : null;
+  const next = book && year < cur ? { year: cur, ...totals(book.entries, { year: cur }) } : null;
   const out = await assistant.answer(uid, text, {
     today: todayVN(), lang, linked: !!findAccountByZaloId(uid),
-    snapshot: t && { entries: book.entries.length, year, revenue: t.revenue, expenses: t.expenses },
+    snapshot: t && { entries: book.entries.length, year, revenue: t.revenue, expenses: t.expenses, next },
   });
   if (!out) return false;
   const handoff = out.needsHuman ? await handoffLine(uid, text, lang) : "";
@@ -417,19 +448,15 @@ async function assistantReplied(uid, text, lang) {
 }
 
 // ---- Conversazione su Zalo ---------------------------------------------------
-const YES = new Set(["1", "co", "ok", "oke", "dung", "dung roi", "u", "uh", "um", "vang", "da", "yes", "dong y"]);
-const NO = new Set(["khong", "ko", "k", "huy", "thoi", "no", "khong xoa", "dung xoa", "bo qua"]);
-const DELETE_ALL = new Set(["xoa du lieu", "xoa het du lieu", "xoa du lieu cua toi", "xoa het du lieu cua toi",
-  "xoa tat ca du lieu", "xoa tai khoan", "delete my data", "delete all my data"]);
+// "xoá dữ liệu", "tôi muốn xoá hết", "xoá sổ": tutta la richiesta, non una voce.
+const wantsWipe = (n) => /(^| )(xoa|delete)( |$)/.test(n) && !/\d|khoan/.test(n) && n.split(" ").length <= 8
+  && (/ (du lieu|tai khoan|data|account)( |$)/.test(n) || /(^| )xoa (het|toan bo|tat ca|sach)( |$)/.test(n) || /(^| )xoa so( cua (toi|minh|em))?$/.test(n));
 
-// In attesa dell'accettazione dei termini: ciò che la persona voleva fare. Un
+// In attesa dei termini: ciò che la persona voleva registrare, in ordine. Un
 // giorno intero, perché "đồng ý" può arrivare la sera dopo la chiusura.
+//   { items: [{ entry } | { photo } | { khai }], left: quanti non ci stavano }
 const pendingTerms = makePendingStore({ ttlMs: 24 * 60 * 60_000 });
-// L'importo o la direzione capiti a metà: il bot chiede UNA cosa e la risposta
-// completa la voce. Prima dimenticava, e "200k" dopo «thu hay chi?» ripartiva
-// da capo.
-const pendingMoney = makePendingStore();
-const pendingWipe = makePendingStore();
+const HELD_MAX = 20;
 
 const L = (lang, vi, en) => (lang === "en" ? en : vi);
 const vndText = (n) => Number(n || 0).toLocaleString("vi-VN") + "đ";
@@ -446,32 +473,64 @@ function makeEntry(m, extra = {}) {
   };
 }
 
+const heldText = (held, lang) => {
+  const photos = held.items.filter((i) => i.photo).length;
+  return [
+    entriesPreview(held.items.filter((i) => i.entry).map((i) => i.entry), lang),
+    ...held.items.filter((i) => i.khai).map((i) => `📥 ${i.khai.slice(0, 80)}`),
+    photos ? L(lang, `📷 ${photos} ảnh hoá đơn`, `📷 ${photos} receipt photo${photos > 1 ? "s" : ""}`) : "",
+    held.left ? L(lang, `(Mình chỉ giữ được ${HELD_MAX} khoản, còn ${held.left} khoản bạn gửi lại sau nhé.)`, `(I can hold ${HELD_MAX} items; please resend the other ${held.left} afterwards.)`) : "",
+  ].filter(Boolean).join("\n");
+};
+const waitingText = (held, lang) => L(lang, "⏳ Còn chờ bạn trả lời ĐỒNG Ý để ghi:\n", "⏳ Waiting for your AGREE to record:\n") + heldText(held, lang) +
+  L(lang, `\n\nĐiều khoản: ${TERMS_URL}\nKhông muốn ghi nữa thì trả lời KHÔNG.`, `\n\nTerms: ${TERMS_URL}\nReply NO to drop this.`);
+
+// Mette da parte finché non accetta. I termini interi una volta sola; poi basta
+// l'elenco di ciò che aspetta.
+async function holdForTerms(uid, lang, items) {
+  const before = pendingTerms.take(uid), held = before || { items: [], left: 0 };
+  const room = HELD_MAX - held.items.length;
+  held.items.push(...items.slice(0, room));
+  held.left += Math.max(0, items.length - room);
+  pendingTerms.put(uid, held);
+  ask(uid, termsAsked, true);
+  await sendText(uid, before ? waitingText(held, lang) : termsText(lang, heldText(held, lang)));
+}
+
+// Termini accettati (qui o sul sito): si fa tutto ciò che aspettava.
+async function flushHeld(uid, lang) {
+  const held = pendingTerms.take(uid);
+  if (!held) return false;
+  const entries = held.items.filter((i) => i.entry).map((i) => i.entry);
+  if (entries.length && !(await recordZalo(uid, lang, entries))) { pendingTerms.put(uid, held); return true; }
+  for (const i of held.items) {
+    if (i.khai) await onKhai(uid, i.khai, parseKhaiList(i.khai), lang);
+    if (i.photo) await onPhoto(uid, i.photo, lang);
+  }
+  return true;
+}
+
 // Registra una o più voci, o le mette in attesa dei termini. È l'unica strada
 // da Zalo al libro: nessun ramo può saltare l'accettazione.
 async function recordZalo(uid, lang, entries) {
-  if (!termsAccepted(books[zaloBookUid(uid)])) {
-    const held = pendingTerms.take(uid);
-    const all = [...(held?.entries || []), ...entries].slice(-20);
-    pendingTerms.put(uid, { entries: all });
-    await sendText(uid, termsText(lang, entriesPreview(all, lang)));
-    return;
-  }
+  if (!termsAccepted(books[zaloBookUid(uid)])) { await holdForTerms(uid, lang, entries.map((entry) => ({ entry }))); return true; }
   // Durevole PRIMA della conferma: "✅ Đã ghi" si dice solo a voce su disco.
   const saved = await writeZaloEntries(uid, entries);
-  if (!saved.ok) { await sendText(uid, saveFailText(lang)); return; }
+  if (!saved.ok) { await sendText(uid, saveFailText(lang)); return false; }
   sheetsQueue.touch(saved.uid);   // vista Sheets: push dopo la quiete
   // Prima voce di un uid non collegato → CTA claim UNA volta (spec).
   await sendText(uid, formatEntryMessage(entries, lang) + claimCtaFor(uid, saved.uid, lang));
+  return true;
 }
 
 async function acceptTermsZalo(uid, lang) {
   const saved = await mutateBookDurable(zaloBookUid(uid), (b) => { b.profile.terms = termsRecord("zalo"); });
-  if (!saved.ok) { await sendText(uid, saveFailText(lang)); return; }
-  const held = pendingTerms.take(uid);
-  if (held?.entries) return recordZalo(uid, lang, held.entries);
-  if (held?.photoUrl) return onPhoto(uid, held.photoUrl, lang);
-  if (held?.text) return onText(uid, held.text);
-  await sendText(uid, L(lang, "✅ Cảm ơn bạn, mình đã ghi nhận.\n\n", "✅ Thank you, noted.\n\n") + firstStepText(lang));
+  if (!saved.ok) { termsAsked.put(uid, true); await sendText(uid, saveFailText(lang)); return; }
+  if (await flushHeld(uid, lang)) return;
+  // Dopo un riavvio ciò che aspettava non c'è più: "đã ghi nhận" da solo
+  // sembrava dire che la voce era nel libro.
+  await sendText(uid, L(lang, "✅ Cảm ơn bạn đã đồng ý. Khoản nào chưa thấy mình báo \"Đã ghi\" thì bạn gửi lại giúp mình nhé.\n\n",
+    "✅ Thank you for agreeing. If you sent an entry and I haven't said \"Recorded\", please send it again.\n\n") + firstStepText(lang, { ask: assistantEnabled() }));
 }
 
 // Ogni foto costa una chiamata AI: un tetto per persona e uno per tutti.
@@ -485,10 +544,15 @@ function takePhotoQuota(uid, perUser = 40, total = 400) {
   return true;
 }
 
+// La foto non si legge (colpa della foto), o il lettore non risponde (colpa
+// nostra)? Non ogni 400 è una foto rotta: anche il credito finito lo è.
+const badPhoto = (e) => /^(bad |no JSON)/.test(e.message)
+  || /^anthropic 4\d\d: .*(could not process image|image (exceeds|dimensions|does not match)|invalid base64)/is.test(e.message);
+
 async function onPhoto(uid, url, lang) {
-  // Una nuova foto scarta qualunque proposta rimasta in sospeso: se restasse
-  // viva, un "1" tardivo salverebbe la voce VECCHIA sbagliata.
-  pendingPhotos.take(uid); pendingDeletes.take(uid); pendingMoney.take(uid);
+  // Una nuova foto chiude le altre domande; le foto poco leggibili invece
+  // restano in fila, e un "1" vale per quella di cui si è chiesto.
+  for (const q of [pendingDeletes, pendingMoney, pendingKhai, pendingTrade, pendingWipe]) q.take(uid);
   if (!url) {
     // Zalo consegna alcuni dati solo a IP vietnamiti: se un giorno tagliasse
     // anche l'allegato, questa riga è l'unico modo di accorgersene.
@@ -499,11 +563,7 @@ async function onPhoto(uid, url, lang) {
     return;
   }
   // La foto va a un servizio AI fuori dal Việt Nam: prima il consenso.
-  if (!termsAccepted(books[zaloBookUid(uid)])) {
-    pendingTerms.put(uid, { photoUrl: url });
-    await sendText(uid, termsText(lang, L(lang, "📷 ảnh hoá đơn bạn vừa gửi", "📷 the receipt photo you just sent")));
-    return;
-  }
+  if (!termsAccepted(books[zaloBookUid(uid)])) return holdForTerms(uid, lang, [{ photo: url }]);
   if (!takePhotoQuota(uid)) {
     await sendText(uid, L(lang, "📷 Hôm nay bạn đã gửi nhiều ảnh rồi, mai mình đọc tiếp nhé. Giờ bạn gõ số tiền giúp mình, ví dụ \"chi 500k\".",
       "📷 That's a lot of photos for one day; I'll read more tomorrow. For now please type the amount, e.g. \"chi 500k\"."));
@@ -520,7 +580,7 @@ async function onPhoto(uid, url, lang) {
     console.error("zalo image pipeline:", e.message);
     // Guasto nostro o foto illeggibile sono due cose diverse: non si dà la
     // colpa alla foto quando è il lettore a non rispondere.
-    const ours = !/^(bad |no JSON)/.test(e.message);
+    const ours = !badPhoto(e);
     health.extract = ours ? { at: new Date().toISOString(), error: e.message.slice(0, 120) } : null;
     await sendText(uid, ours
       ? L(lang, "😕 Máy đọc ảnh đang trục trặc, không phải do ảnh của bạn. Bạn gõ số tiền giúp mình nhé, ví dụ \"chi 500k rau\".",
@@ -533,8 +593,11 @@ async function onPhoto(uid, url, lang) {
   // Confidenza bassa → NIENTE scrittura: una voce incerta scritta zitta è il
   // guasto peggiore possibile (sembra giusta). Si propone, e aspetta un sì.
   if (Number(entry.confidence ?? 1) < 0.6) {
-    pendingPhotos.put(uid, entry);
-    await sendText(uid, formatLowConfidenceMessage(entry, lang));
+    const list = pendingPhotos.take(uid) || [];
+    ask(uid, pendingPhotos, [...list, entry].slice(0, 10));
+    await sendText(uid, list.length
+      ? L(lang, "📷 Ảnh này mình cũng đọc chưa rõ. Bạn trả lời ảnh trước đã, rồi mình hỏi tiếp ảnh này nhé.", "📷 I'm not sure about this photo either. Answer the previous one first and I'll ask about this one next.")
+      : formatLowConfidenceMessage(entry, lang));
     return;
   }
   await recordZalo(uid, lang, [entry]);
@@ -542,39 +605,41 @@ async function onPhoto(uid, url, lang) {
 
 // Una domanda sola per volta, e la risposta la completa (completeMoney).
 async function onMoney(uid, lang, money) {
-  if (money.suggestions) return sendText(uid, suggestionText(money.suggestions, lang));
+  if (money.suggestions) {
+    // Proposte che sono già voci complete: basta un sì, senza riscriverle.
+    const list = money.suggestions.map((t) => parseMoneyCommand(t, { today: todayVN() }));
+    const alternatives = new Set(list.map((m) => m?.amount)).size === 1 && list.length > 1;      // "thu 500k" o "chi 500k"?
+    if (alternatives || !list.every((m) => m?.type && m.amount && !Object.keys(m).some((k) => k.startsWith("needs"))))
+      return sendText(uid, suggestionText(money.suggestions, lang));
+    ask(uid, pendingMoney, { list });
+    return sendText(uid, L(lang, `Mình hiểu là:\n${entriesPreview(list.map((m) => makeEntry(m)), lang)}\n\nĐúng thì trả lời 1. Chưa đúng thì gõ lại giúp mình.`,
+      `I understood:\n${entriesPreview(list.map((m) => makeEntry(m)), lang)}\n\nReply 1 if it's right, or type it again.`));
+  }
   if (money.entries) return recordZalo(uid, lang, money.entries.map((m) => makeEntry(m)));
   if (!money.needsConfirm && !money.needsType && !money.needsAmount && !money.needsUnit && !money.needsDate)
     return recordZalo(uid, lang, [makeEntry(money)]);
 
-  pendingMoney.put(uid, money);
-  if (money.needsConfirm) return sendText(uid, L(lang,
+  ask(uid, pendingMoney, money);
+  const reply = (text) => sendText(uid, (money.again ? L(lang, "Mình chưa ghi gì nhé. ", "Nothing recorded yet. ") : "") + text);
+  if (money.needsConfirm) return reply(L(lang,
     `Mình hiểu là:\n${entriesPreview([makeEntry(money)], lang)}\n\nĐúng thì trả lời 1. Chưa đúng thì gõ lại, ví dụ "chi 200k rau".`,
     `I understood:\n${entriesPreview([makeEntry(money)], lang)}\n\nReply 1 if it's right, or type it again, e.g. "chi 200k rau".`));
-  if (money.needsType) return sendText(uid, L(lang,
-    `${vndText(money.amount)} là tiền bán hay tiền mua? Trả lời "thu" (bán) hoặc "chi" (mua).`,
-    `Is ${vndText(money.amount)} money in or out? Reply "thu" (in) or "chi" (out).`));
-  if (money.needsUnit) return sendText(uid, L(lang,
+  if (money.needsType) return reply(L(lang,
+    `${vndText(money.amount)} là tiền bán hay tiền mua?\n1. Thu (tiền bán)\n2. Chi (tiền mua)\nTrả lời 1 hoặc 2.`,
+    `Is ${vndText(money.amount)} money in or out?\n1. Thu (in)\n2. Chi (out)\nReply 1 or 2.`));
+  if (money.needsUnit) return reply(L(lang,
     `Bạn muốn ghi số nào?\n${money.options.map((o, i) => `${i + 1}. ${vndText(o)}`).join("\n")}\nTrả lời 1 hoặc 2.`,
     `Which amount?\n${money.options.map((o, i) => `${i + 1}. ${vndText(o)}`).join("\n")}\nReply 1 or 2.`));
-  if (money.needsDate) return sendText(uid, L(lang,
+  if (money.needsDate) return reply(L(lang,
     `Khoản ${vndText(money.amount)} là ngày nào? Trả lời ví dụ "22/12" hoặc "hôm qua".`,
     `What date was the ${vndText(money.amount)}? Reply e.g. "22/12" or "hôm qua".`));
   // "xị": ambiguo per regione (vedi src/amount.js) → si chiede il numero.
-  if (money.ambiguousUnit) return sendText(uid, L(lang,
+  if (money.ambiguousUnit) return reply(L(lang,
     `Mỗi vùng hiểu "xị" khác nhau (10 nghìn hay 100 nghìn). Bạn gõ số cụ thể nhé, ví dụ 20k hoặc 200k.`,
     `"xị" means 10 nghìn or 100 nghìn depending on the region. Please type the number, e.g. 20k or 200k.`));
-  return sendText(uid, L(lang,
+  return reply(L(lang,
     `Bạn ${money.type === "thu" ? "bán được" : "chi"} bao nhiêu? Gõ số tiền, ví dụ 500k hoặc 2tr4.`,
     `How much ${money.type === "thu" ? "came in" : "went out"}? Type the amount, e.g. 500k or 2tr4.`));
-}
-
-// A gennaio (e nel mese dopo ogni trimestre) si guarda il periodo appena
-// chiuso, che è quello in scadenza; se lì non c'è niente, quello corrente.
-function viewPeriod(entries, now = new Date()) {
-  const due = duePeriod(now), cur = quarterOf(now);
-  const has = (p) => entries.some((e) => { const d = partsOf(e.date); return d && d.year === p.year && Math.floor((d.month - 1) / 3) + 1 === p.q; });
-  return has(due) || !has(cur) ? due : { year: cur.year, q: cur.q };
 }
 
 async function onText(uid, rawText) {
@@ -583,84 +648,113 @@ async function onText(uid, rawText) {
   const n = normalize(rawText);
   const now = new Date();
 
+  const yes = saidYes(rawText), no = saidNo(rawText);
+  const askedTerms = termsAsked.take(uid);
+
   // -3) "xoá dữ liệu": un diritto di chi ci dà i suoi dati, con doppio sì.
-  if (pendingWipe.take(uid) && n === "xoa het") {
+  if (pendingWipe.take(uid)) {
+    if (/^xoa het( (di|nhe|nha|a|luon|giup|minh|em))*$/.test(n)) return wipeZalo(uid, lang);
+    if (no) { await sendText(uid, L(lang, "Ok, mình giữ nguyên sổ của bạn.", "OK, your book stays as it is.")); return; }
+    if (yes) {
+      ask(uid, pendingWipe, true);
+      await sendText(uid, L(lang, "Để xoá thật, bạn trả lời đúng hai chữ: XOÁ HẾT", "To really delete it, reply with exactly: XOÁ HẾT"));
+      return;
+    }
+  }
+  if (wantsWipe(n)) {
     if (findAccountByZaloId(uid)) {
       await sendText(uid, L(lang, "Sổ của bạn đã gắn với tài khoản web. Bạn vào sosach.com.vn → Tài khoản → \"Xoá tài khoản và dữ liệu\" nhé.",
         "Your book is tied to a web account. Go to sosach.com.vn → Account → \"Delete account and data\"."));
       return;
     }
-    await removeBook("zalo:" + uid);
-    [pendingTerms, pendingMoney, pendingPhotos, pendingDeletes].forEach((s) => s.take(uid));
-    assistant.forget(uid);
-    await sendText(uid, L(lang, "✅ Mình đã xoá toàn bộ sổ của bạn trên Sổ Sạch. Tin nhắn trong khung chat này do Zalo lưu, bạn tự xoá trên máy nhé.",
-      "✅ I've deleted your whole book from Sổ Sạch. The messages in this chat are kept by Zalo; delete them on your phone."));
-    return;
-  }
-  if (DELETE_ALL.has(n)) {
-    pendingWipe.put(uid, true);
+    ask(uid, pendingWipe, true);
     await sendText(uid, L(lang, "Bạn muốn xoá TOÀN BỘ sổ trên Sổ Sạch? Xoá rồi không lấy lại được. Trả lời XOÁ HẾT để xoá, hoặc bỏ qua tin này.",
       "Delete your ENTIRE book from Sổ Sạch? This cannot be undone. Reply XOÁ HẾT to delete, or ignore this message."));
     return;
   }
 
-  // -2) Accettazione dei termini.
-  if (!termsAccepted(books[bookUid])) {
-    const held = pendingTerms.take(uid);
-    if (isAgreement(rawText) || (held && YES.has(n))) {
-      if (held) pendingTerms.put(uid, held);
-      return acceptTermsZalo(uid, lang);
-    }
-    if (held) pendingTerms.put(uid, held);
-  } else if (isAgreement(rawText) && !YES_PENDING(uid)) {
-    await sendText(uid, L(lang, "✅ Bạn đã đồng ý rồi, cứ ghi tiếp nhé. Ví dụ: \"thu 500k\".", "✅ You have already agreed. Go ahead, e.g. \"thu 500k\"."));
-    return;
-  }
-
-  // -1) Cancellazione in attesa di conferma ("sửa" ha chiesto): solo un sì
-  //     entro 10 minuti cancella. Un no si conferma, il resto prosegue.
-  const pendingDelete = pendingDeletes.take(uid);
-  if (pendingDelete && (YES.has(n) || n === "xoa")) {
-    // Ricerca e splice DENTRO la mutazione: atomici rispetto alla coda.
-    const saved = await mutateBookDurable(bookUid, (b) => {
-      const idx = b.entries.findIndex((e) => e.id === pendingDelete.entryId);
-      return idx === -1 ? null : b.entries.splice(idx, 1)[0];
-    });
-    if (!saved.ok) { await sendText(uid, saveFailText(lang)); return; }
-    if (!saved.result) {
-      await sendText(uid, L(lang, "Khoản đó không còn trong sổ nữa, không có gì để xoá.", "That entry is no longer in the book: nothing to delete."));
+  // -2) Termini. Un sì generico vale solo se l'ultima domanda era quella.
+  const accepted = termsAccepted(books[bookUid]), fix = parseCorrection(rawText);
+  if (pendingTerms.has(uid)) {
+    const refuses = /(^| )(khong|ko|k|chua) dong y|disagree|not agree/.test(n), open = YES_PENDING(uid);
+    if (refuses || (no && !open)) {
+      pendingTerms.take(uid);
+      await sendText(uid, L(lang, "Ok, mình không ghi gì cả. Khi nào muốn ghi, bạn gõ lại nhé.", "OK, nothing was recorded. Type it again whenever you like."));
       return;
     }
-    sheetsQueue.touch(bookUid);
-    await sendText(uid, L(lang, "🗑️ Đã xoá:\n", "🗑️ Deleted:\n") + entriesPreview([saved.result], lang) +
-      L(lang, "\n\nBạn gửi lại ảnh hoặc gõ lại số đúng nhé.", "\n\nSend the photo again or type the right amount."));
-    return;
+    if (!open && !accepted && (fix || matchCommand(rawText) === "fix")) return fixHeld(uid, lang, fix);
   }
-  if (pendingDelete && NO.has(n)) { await sendText(uid, L(lang, "Ok, chưa xoá gì.", "OK, nothing was deleted.")); return; }
+  if (!accepted) {
+    if (isAgreement(rawText) || (askedTerms && yes)) return acceptTermsZalo(uid, lang);
+  } else {
+    const did = await flushHeld(uid, lang);        // accettati sul sito nel frattempo
+    if (did && (yes || isAgreement(rawText))) return;
+    if (isAgreement(rawText) && !YES_PENDING(uid)) {
+      await sendText(uid, L(lang, "✅ Bạn đã đồng ý rồi, cứ ghi tiếp nhé. Ví dụ: \"thu 500k\".", "✅ You have already agreed. Go ahead, e.g. \"thu 500k\"."));
+      return;
+    }
+  }
 
-  // 0) Proposta foto in sospeso: si consuma A OGNI messaggio.
-  const pendingEntry = pendingPhotos.take(uid);
-  if (pendingEntry) {
-    if (YES.has(n)) return recordZalo(uid, lang, [pendingEntry]);
-    if (n === "2" || n === "3" || NO.has(n)) {
-      await sendText(uid, n === "2"
+  // -1) "sửa" ha chiesto conferma: solo un sì entro 10 minuti cambia il libro.
+  const change = pendingDeletes.take(uid);
+  if (change) {
+    if (yes || (n === "xoa" && !change.edit)) return applyFix(uid, lang, change);
+    if (no) { await sendText(uid, L(lang, "Ok, mình giữ nguyên, chưa xoá gì.", "OK, nothing was changed or deleted.")); return; }
+    if (change.fresh && n === "2") return onMoney(uid, lang, change.fresh);
+    if (!change.edit) {
+      // "sửa" e poi il numero giusto: sostituisce, o è una voce in più? Si chiede.
+      const m = parseMoneyCommand(rawText, { today: todayVN() });
+      if (m?.amount && !m.entries && !m.needsUnit && !m.needsConfirm && !m.needsDate)
+        return askFix(uid, lang, { id: change.entryId, amount: m.amount, type: m.type, fresh: m.type ? m : null });
+    }
+  }
+
+  // 0) Foto poco leggibili: si risponde alla prima, poi si chiede della seguente.
+  const photos = pendingPhotos.take(uid);
+  if (photos?.length) {
+    const [first, ...rest] = photos, drop = n === "2" || n === "3" || no;
+    if (yes || drop) {
+      if (yes) await recordZalo(uid, lang, [first]);
+      else await sendText(uid, n === "2"
         ? L(lang, "👍 Bạn chụp lại rõ hơn rồi gửi vào đây nhé.", "👍 Take a clearer photo and send it here.")
         : L(lang, "Mình bỏ ảnh đó. Bạn gõ giúp mình: \"thu 2tr4\" nếu là tiền bán, \"chi 500k\" nếu là tiền mua.",
           "I dropped that photo. Type it instead: \"thu 2tr4\" for money in, \"chi 500k\" for money out."));
+      if (rest.length) { ask(uid, pendingPhotos, rest); await sendText(uid, formatLowConfidenceMessage(rest[0], lang)); }
       return;
     }
   }
 
-  // 0b) Il bot aveva chiesto thu/chi, l'importo o la data: questa è la risposta?
+  // 0b) Un trimestre scritto senza "khai", e il mestiere.
+  const quarterTotal = pendingKhai.take(uid);
+  if (quarterTotal) {
+    if (yes) return onKhai(uid, quarterTotal.text, quarterTotal.list, lang);
+    if (no) { await sendText(uid, L(lang, "Ok, mình không ghi.", "OK, nothing recorded.")); return; }
+  }
+  const trade = pendingTrade.take(uid), named = /^(?:doi )?nganh(?: nghe)?(?: ([1-3]))?$/.exec(n);
+  if (named && !named[1]) { ask(uid, pendingTrade, {}); await sendText(uid, tradeQuestion(lang)); return; }
+  if (named || (trade && /^[1-3]$/.test(n))) return setTrade(uid, lang, Number(named?.[1] || n), trade?.period);
+
+  // 0c) Il bot aveva chiesto thu/chi, l'importo o la data: questa è la risposta?
   const partial = pendingMoney.take(uid);
   if (partial) {
-    if (NO.has(n)) { await sendText(uid, L(lang, "Ok, mình không ghi.", "OK, nothing recorded.")); return; }
-    const done = completeMoney(partial, rawText, { today: todayVN() });
-    if (done) return onMoney(uid, lang, done);
+    if (no) { await sendText(uid, L(lang, "Ok, mình không ghi.", "OK, nothing recorded.")); return; }
+    if (partial.list) { if (yes) return recordZalo(uid, lang, partial.list.map((m) => makeEntry(m))); }
+    else {
+      const { again, ...open } = partial, today = todayVN();
+      const other = /^(?:không|khong|ko|sai)(?: phải| phai| rồi| roi)?[\s,.:]+(.+)$/i.exec(rawText);     // "không phải, 2 triệu"
+      const amount = other && open.needsConfirm && parseAmount(other[1].replace(/^(mà )?là\s+/i, ""));
+      const said = open.needsType && /^[12]$/.test(n) ? (n === "1" ? "thu" : "chi") : rawText;
+      const done = amount ? { ...open, amount } : completeMoney(open, said, { today })
+        // "tiền điện", "tiền rau": è ciò che si è pagato
+        || (open.needsType && /^tien /.test(n) ? completeMoney(open, "chi " + rawText, { today }) : null);
+      if (done) return onMoney(uid, lang, done);
+    }
   }
 
   // 1) Codice di collegamento valido? PRIMA di tutto il resto, fuzzy compreso.
-  const linkRes = /^[A-Z0-9]{6}$/.test(rawText.toUpperCase()) ? consumeLinkCode(rawText, uid) : null;
+  //    "5E8 B34" e "mã 5E8B34" sono lo stesso codice.
+  const code = rawText.normalize("NFC").toUpperCase().replace(/^(MÃ|MA|CODE)[\s:]+/, "").replace(/[\s-]/g, "");
+  const linkRes = /^[A-Z0-9]{6}$/.test(code) ? consumeLinkCode(code, uid) : null;
   if (linkRes) return linkZalo(uid, linkRes, lang);
 
   // 1b) Un numero di telefono è una richiesta di contatto, non 901 milioni.
@@ -683,28 +777,33 @@ async function onText(uid, rawText) {
   // 3) Comandi e importi. Il fuzzy (distanza ≤ 1) si tenta SOLO quando niente
   //    altro riconosce il testo: mai su importi, mai su "khai".
   const cur = quarterOf(now);
-  const khai = parseKhaiCommand(rawText);
+  const khai = parseKhaiList(rawText);
   const period = khai ? null : parsePeriod(rawText, cur);
-  const money = khai || period ? null : parseMoneyCommand(rawText, { today: todayVN() });
-  const cmd = period?.cmd || matchCommand(rawText) || (khai || money ? null : matchCommandFuzzy(rawText));
+  const money = khai || period || fix ? null : parseMoneyCommand(rawText, { today: todayVN() });
+  const cmd = period?.cmd || matchCommand(rawText) || (khai || money || fix ? null : matchCommandFuzzy(rawText));
   const entries = books[bookUid]?.entries || [];
 
-  if (cmd === "fix") {
-    const i = latestCorrectable(entries);
-    if (i === -1) {
-      await sendText(uid, entries.length
-        ? L(lang, `Sổ chỉ có số tự khai. Muốn chỉnh, gõ "khai" để xem cách khai lại.`, `The book only holds self-declared figures. Type "khai" to see how to redeclare.`)
-        : firstStepText(lang));
-      return;
-    }
-    // NIENTE cancellazione immediata: un typo non deve cancellare una voce.
-    pendingDeletes.put(uid, { entryId: entries[i].id });
-    await sendText(uid, L(lang, "Xoá khoản vừa ghi này?\n", "Delete this latest entry?\n") + entriesPreview([entries[i]], lang) +
-      L(lang, `\n\nTrả lời "1" để xoá. Bỏ qua thì giữ nguyên.`, `\n\nReply "1" to delete. Ignore this to keep it.`));
-    return;
-  }
+  if (cmd === "fix" || fix) return askFix(uid, lang, fix || {});
 
   if (khai || cmd === "khai") return onKhai(uid, rawText, khai || { help: true }, lang);
+
+  // "quý 1 thu 360tr" è il totale di un trimestre, "tháng 8 bán được 45tr" di un
+  // mese: registrati con la data di oggi finivano nel trimestre sbagliato.
+  const total = period ? null : parseQuarterTotal(rawText);
+  if (total) {
+    const year = khaiYear(total, now);
+    ask(uid, pendingKhai, { list: [{ ...total, year }], text: `khai quý ${total.q}/${year} thu ${total.revenue}` });
+    await sendText(uid, L(lang, `Đây là tổng doanh thu cả quý ${total.q}/${year}: ${vndText(total.revenue)}?\nĐúng thì trả lời 1, mình ghi là số tự khai của quý đó.`,
+      `Is this the total revenue for Q${total.q}/${year}: ${vndText(total.revenue)}?\nReply 1 and I'll record it as that quarter's self-declared figure.`));
+    return;
+  }
+  const span = money?.type === "thu" || money?.needsType ? totalOf(rawText) : null;
+  if (span && span !== Number(todayVN(now).slice(5, 7))) {
+    const q = span === "year" ? 1 : Math.ceil(span / 3), y = khaiYear({ q }, now);
+    await sendText(uid, L(lang, `Mình chưa ghi. Số của cả tháng hay cả năm thì khai theo quý nhé, ví dụ:\nkhai quý ${q}/${y} thu 360tr`,
+      `Nothing recorded. Totals for a month or a year are declared by quarter, e.g.:\nkhai quý ${q}/${y} thu 360tr`));
+    return;
+  }
 
   if (cmd === "year") {
     if (!entries.length) { await sendText(uid, emptyBookText(uid, lang)); return; }
@@ -719,7 +818,9 @@ async function onText(uid, rawText) {
     const p = period || viewPeriod(entries, now);
     const past = !period && (p.year !== cur.year || p.q !== cur.q);
     // In coda a "quý": re-prompt claim di UNA riga per gli uid non collegati.
-    await sendText(uid, formatQuarterMessage(buildDeclaration(books[bookUid], { ...p, now }), lang) +
+    const d = buildDeclaration(books[bookUid], { ...p, now });
+    if (d.kind === "quarterly" && d.taxKnown && !d.categoryChosen) ask(uid, pendingTrade, { period: p });
+    await sendText(uid, formatQuarterMessage(d, lang) +
       (past ? L(lang, `\nQuý mới: gõ "quý ${cur.q}/${cur.year}".`, `\nNew quarter: type "quarter ${cur.q} ${cur.year}".`) : "") +
       claimReminderFor(uid, lang));
     return;
@@ -733,14 +834,15 @@ async function onText(uid, rawText) {
   if (money) {
     // Una DOMANDA non diventa mai una voce ("bán 500k có phải đóng thuế
     // không?"): risponde l'assistente, o si ripropone il comando.
-    if (!looksLikeQuestion(rawText)) return onMoney(uid, lang, money);
+    if (!asksSomething(rawText, money)) return onMoney(uid, lang, money);
     if (await assistantReplied(uid, rawText, lang)) return;
     if (money.amount && money.type) { await sendText(uid, suggestionText([`${money.type} ${money.amount}`], lang)); return; }
   } else {
-    // "sửa thu 500k thành 600k": una voce non si riscrive, si toglie e si rifà.
-    if (/^(s[uử]a|xo[aá]|xóa|hu[yỷ]|hủy|đổi)\s.*\d/i.test(rawText.normalize("NFC"))) {
-      await sendText(uid, L(lang, "Mình chưa sửa trực tiếp được. Bạn gõ \"sửa\" để xoá khoản vừa ghi, rồi gõ lại số đúng, ví dụ \"thu 600k\".",
-        "I can't edit an entry in place. Type \"undo\" to delete the latest one, then type the right amount, e.g. \"thu 600k\"."));
+    if (partial && !partial.again && !partial.list && n.split(" ").length <= 6 && !looksLikeQuestion(rawText))
+      return onMoney(uid, lang, { ...partial, again: true });      // la risposta non si capisce: si richiede una volta
+    if (/^(?=.*\d)(?=.*[A-Z])[A-HJ-NP-Z2-9]{6}$/.test(code)) {
+      await sendText(uid, L(lang, "Mã này không đúng hoặc đã hết hạn (15 phút). Bạn vào Tài khoản trên sosach.com.vn lấy mã mới rồi gửi lại nhé.",
+        "This code is wrong or has expired (15 minutes). Get a new one under Account on sosach.com.vn and send it here."));
       return;
     }
     const suggestions = suggestCommands(rawText, lang);
@@ -748,64 +850,180 @@ async function onText(uid, rawText) {
     if (await assistantReplied(uid, rawText, lang)) return;
   }
   // Niente di riconosciuto e niente assistente: a libro vuoto un esempio da
-  // copiare, altrimenti il menu.
+  // copiare, altrimenti il menu. La seconda volta di fila non si ripete il muro.
+  const again = Date.now() - (lastFallback.get(uid) || 0) < 10 * 60_000;
+  if (lastFallback.size > 5000) lastFallback.clear();
+  lastFallback.set(uid, Date.now());
+  if (again) {
+    await sendText(uid, L(lang, "Mình chưa hiểu tin này. Bạn gõ \"menu\" để xem các lệnh.\n", "I didn't understand that. Type \"menu\" for the commands.\n") + await handoffLine(uid, rawText, lang));
+    return;
+  }
   await sendText(uid, entries.length ? menuText({ linked: !!findAccountByZaloId(uid), lang }) : emptyBookText(uid, lang));
 }
+const lastFallback = new Map();
 // Libro vuoto: o c'è una voce che aspetta "đồng ý", o serve un primo esempio.
 function emptyBookText(uid, lang) {
   const held = pendingTerms.take(uid);
-  if (!held) return firstStepText(lang);
+  if (!held) return firstStepText(lang, { ask: assistantEnabled() });
   pendingTerms.put(uid, held);
-  return L(lang, `⏳ Còn chờ bạn trả lời ĐỒNG Ý để ghi:\n`, `⏳ Waiting for your AGREE to record:\n`) +
-    (held.entries ? entriesPreview(held.entries, lang) : held.text || L(lang, "📷 ảnh hoá đơn", "📷 the receipt photo")) +
-    L(lang, `\n\nĐiều khoản: ${TERMS_URL}`, `\n\nTerms: ${TERMS_URL}`);
+  ask(uid, termsAsked, true);
+  return waitingText(held, lang);
 }
-const YES_PENDING = (uid) => [pendingDeletes, pendingPhotos, pendingMoney].some((s) => s.has(uid));
+const YES_PENDING = (uid) => QUESTIONS.some((q) => q !== termsAsked && q.has(uid));
+
+async function wipeZalo(uid, lang) {
+  if (findAccountByZaloId(uid)) return;             // collegato nel frattempo: si cancella dal sito
+  try { await removeBook("zalo:" + uid); }
+  catch (e) {
+    console.error("wipe:", e.message);
+    await sendText(uid, L(lang, "⚠️ Mình chưa xoá được, sổ của bạn vẫn còn nguyên. Bạn thử lại sau một phút nhé.", "⚠️ I couldn't delete it; your book is still there. Please try again in a minute."));
+    return;
+  }
+  [pendingTerms, ...QUESTIONS].forEach((q) => q.take(uid));
+  assistant.forget(uid);
+  await sendText(uid, L(lang, "✅ Mình đã xoá toàn bộ sổ của bạn trên Sổ Sạch. Tin nhắn trong khung chat này do Zalo lưu, bạn tự xoá trên máy nhé.",
+    "✅ I've deleted your whole book from Sổ Sạch. The messages in this chat are kept by Zalo; delete them on your phone."));
+}
+
+// ---- Correggere una voce ----------------------------------------------------
+// Il tipo cambia: anche le parole di ripiego ("Khách lẻ", "Bán hàng") cambiano.
+function edited(e, { amount, type }) {
+  const base = makeEntry({ type: type || e.type, amount });
+  return type && type !== e.type
+    ? { ...e, type, amount, counterparty: e.counterparty === "Khách lẻ" ? base.counterparty : e.counterparty, description: ["Bán hàng", "Mua hàng, chi phí"].includes(e.description) ? base.description : e.description }
+    : { ...e, amount };
+}
+
+// Voce ancora in attesa dei termini: si corregge o si toglie lì.
+async function fixHeld(uid, lang, fix) {
+  const held = pendingTerms.take(uid);
+  let i = held.items.length - 1;
+  if (fix?.old) { const k = held.items.findLastIndex((x) => x.entry?.amount === fix.old); if (k >= 0) i = k; }
+  const item = held.items[i];
+  if (fix?.amount && item.entry) held.items[i] = { entry: edited(item.entry, fix) };
+  else held.items.splice(i, 1);
+  if (!held.items.length) {
+    await sendText(uid, L(lang, "Ok, mình bỏ khoản đó, chưa ghi gì. Bạn gõ lại số đúng nhé.", "OK, dropped; nothing was recorded. Type the right amount."));
+    return;
+  }
+  pendingTerms.put(uid, held);
+  ask(uid, termsAsked, true);
+  await sendText(uid, waitingText(held, lang));
+}
+
+// "sửa": mostra la voce e chiede. NIENTE cambia senza un sì.
+async function askFix(uid, lang, { id, old, amount, type, unclear, fresh } = {}) {
+  const entries = books[zaloBookUid(uid)]?.entries || [];
+  const i = id ? entries.findIndex((e) => e.id === id)
+    : old ? entries.findLastIndex((e) => e.amount === old && e.provenance !== "declared") : latestCorrectable(entries);
+  if (i === -1) {
+    await sendText(uid, old && entries.length ? L(lang, `Mình không thấy khoản ${vndText(old)} nào trong sổ. Gõ "sửa" để xem khoản vừa ghi.`, `I can't find an entry of ${vndText(old)}. Type "undo" to see the latest one.`)
+      : entries.length ? L(lang, `Sổ chỉ có số tự khai. Muốn chỉnh, gõ "khai" để xem cách khai lại.`, `The book only holds self-declared figures. Type "khai" to see how to redeclare.`)
+        : emptyBookText(uid, lang));
+    return;
+  }
+  const e = entries[i];
+  if (unclear) {
+    await sendText(uid, L(lang, `Khoản vừa ghi là:\n${entriesPreview([e], lang)}\n\nGõ "sửa thành 500k" để sửa số tiền, hoặc "xoá" để bỏ khoản này.`,
+      `The latest entry is:\n${entriesPreview([e], lang)}\n\nType "sửa thành 500k" to change the amount, or "undo" to delete it.`));
+    return;
+  }
+  if (!amount) {
+    ask(uid, pendingDeletes, { entryId: e.id });
+    await sendText(uid, L(lang, old ? "Xoá khoản này?\n" : "Xoá khoản vừa ghi này?\n", "Delete this entry?\n") + entriesPreview([e], lang) +
+      L(lang, `\n\nTrả lời "1" để xoá, hoặc gõ số đúng để sửa. Bỏ qua thì giữ nguyên.`, `\n\nReply "1" to delete, or type the right amount to change it. Ignore this to keep it.`));
+    return;
+  }
+  const next = edited(e, { amount, type });
+  ask(uid, pendingDeletes, { entryId: e.id, edit: { amount: next.amount, type: next.type, counterparty: next.counterparty, description: next.description }, fresh });
+  await sendText(uid, L(lang, "Sửa khoản này?\n", "Change this entry?\n") + entriesPreview([e], lang) + "\n→ " + entriesPreview([next], lang) +
+    L(lang, "\n\nTrả lời 1 để sửa." + (fresh ? " Trả lời 2 nếu đây là một khoản mới." : " Bỏ qua thì giữ nguyên."),
+      "\n\nReply 1 to change it." + (fresh ? " Reply 2 if this is a new entry." : " Ignore this to keep it.")));
+}
+
+async function applyFix(uid, lang, { entryId, edit }) {
+  const bookUid = zaloBookUid(uid);
+  // Ricerca e modifica DENTRO la mutazione: atomiche rispetto alla coda.
+  const saved = await mutateBookDurable(bookUid, (b) => {
+    const idx = b.entries.findIndex((e) => e.id === entryId);
+    if (idx === -1) return null;
+    // l'importo ora viene da chi scrive, non più dalla foto
+    return edit ? Object.assign(b.entries[idx], edit, { provenance: "manual" }) : b.entries.splice(idx, 1)[0];
+  });
+  if (!saved.ok) { await sendText(uid, saveFailText(lang)); return; }
+  if (!saved.result) {
+    await sendText(uid, L(lang, "Khoản đó không còn trong sổ nữa.", "That entry is no longer in the book."));
+    return;
+  }
+  sheetsQueue.touch(bookUid);
+  await sendText(uid, edit
+    ? L(lang, "✏️ Đã sửa:\n", "✏️ Changed:\n") + entriesPreview([saved.result], lang)
+    : L(lang, "🗑️ Đã xoá:\n", "🗑️ Deleted:\n") + entriesPreview([saved.result], lang) + L(lang, "\n\nBạn gửi lại ảnh hoặc gõ lại số đúng nhé.", "\n\nSend the photo again or type the right amount."));
+}
+
+// Il mestiere scelto su Zalo: l'aliquota dipende da questo.
+async function setTrade(uid, lang, k, period) {
+  const bookUid = zaloBookUid(uid), key = Object.keys(CATEGORIES)[k - 1], c = CATEGORIES[key];
+  const saved = await mutateBookDurable(bookUid, (b) => { b.profile.category = key; b.profile.categoryAt = new Date().toISOString(); });
+  if (!saved.ok) { await sendText(uid, saveFailText(lang)); return; }
+  sheetsQueue.touch(bookUid);
+  await sendText(uid, L(lang, `✅ Ngành: ${c.vi}. Muốn đổi thì gõ "ngành".`, `✅ Trade: ${c.en}. To change it, type "ngành".`) +
+    (period ? "\n\n" + formatQuarterMessage(buildDeclaration(books[bookUid], { ...period, now: new Date() }), lang) : ""));
+}
 
 // "khai": saldi dei trimestri prima di usare Sổ Sạch. Resta in vietnamita
 // anche col profilo inglese: è sintassi fiscale vietnamita per scelta.
-async function onKhai(uid, rawText, k, lang) {
-  if (k.help) {
-    await sendText(uid,
-      `📥 Khai thu chi các quý trước\n\nBạn đã bán hàng từ trước khi dùng Sổ Sạch? Thêm số các quý trước thì tổng cả năm mới đúng.\n\n` +
-      `Cách gõ:\n• khai quý 1 thu 360tr\n• khai quý 4/2026 thu 360tr chi 90tr\n• khai quý 1 thu 0: xoá số đã khai\n\n` +
-      `Số tự khai được ghi riêng (chưa có chứng từ).`);
-    return;
-  }
-  if (!termsAccepted(books[zaloBookUid(uid)])) {
-    pendingTerms.put(uid, { text: rawText });
-    await sendText(uid, termsText(lang, `📥 ${rawText.slice(0, 80)}`));
-    return;
-  }
+// Da gennaio a marzo "khai quý 4" vuol dire quello appena finito; a gennaio
+// anche "khai quý 1": si sta chiudendo l'anno prima, il nuovo è appena nato.
+function khaiYear(k, now = new Date()) {
+  if (k.year) return k.year;
+  const cur = quarterOf(now), january = todayVN(now).slice(5, 7) === "01";
+  return cur.q === 1 && (k.q > 1 || january) ? cur.year - 1 : cur.year;
+}
+async function onKhai(uid, rawText, ks, lang) {
   const now = new Date(), cur = quarterOf(now);
-  // Da gennaio a marzo "khai quý 4" vuol dire quello appena finito.
-  const year = k.year || (cur.q === 1 && k.q > 1 ? cur.year - 1 : cur.year);
+  if (ks.help) {
+    const Y = duePeriod(now).year;
+    await sendText(uid, (ks.unit
+      ? `🤔 ${ks.unit} triệu hay ${ks.unit} nghìn? Mình chưa ghi gì. Bạn gõ lại kèm đơn vị nhé, ví dụ "thu ${ks.unit}tr".\n\n` : "") +
+      `📥 Khai thu chi các quý trước\n\nBạn đã bán hàng từ trước khi dùng Sổ Sạch? Thêm số các quý trước thì tổng cả năm mới đúng.\n\n` +
+      `Cách gõ (mỗi quý một dòng):\n• khai quý 1/${Y} thu 360tr\n• khai quý 2/${Y} thu 360tr chi 90tr\n• khai quý 1/${Y} thu 0: quý đó chưa bán hàng\n\n` +
+      `Gõ lại cùng một quý thì số mới thay số cũ. Số tự khai được ghi riêng (chưa có chứng từ).`);
+    return;
+  }
+  if (!termsAccepted(books[zaloBookUid(uid)])) return holdForTerms(uid, lang, [{ khai: rawText }]);
+  const list = ks.map((k) => ({ ...k, year: khaiYear(k, now) }));
+  const wrong = list.find((k) => ![1, 2, 3, 4].includes(k.q) || k.year < FIRST_TAX_YEAR || k.year > cur.year || (k.year === cur.year && k.q > cur.q));
+  if (wrong) {
+    await sendText(uid, `⛔ Chưa ghi được số tự khai.\n` + (![1, 2, 3, 4].includes(wrong.q) ? `Quý phải từ 1 đến 4 (bạn gõ quý ${wrong.q}).`
+      : wrong.year < FIRST_TAX_YEAR ? `Năm ${wrong.year} áp dụng quy định cũ, Sổ Sạch chỉ tính từ năm ${FIRST_TAX_YEAR}.`
+        : `Quý ${wrong.q}/${wrong.year} chưa tới: chỉ khai được các quý đã qua hoặc quý hiện tại.`));
+    return;
+  }
   const bookUid = zaloBookUid(uid);
   let saved;
   try {
     // Un rifiuto lancia RefuseMutation → rollback: la memoria dice lo stesso
     // che dice il messaggio.
-    saved = await mutateBookDurable(bookUid, (b) => {
-      const r = applyOpening(b, { year, quarters: { [k.q]: { revenue: k.revenue, expenses: k.expenses } } });
+    saved = await mutateBookDurable(bookUid, (b) => list.map((k) => {
+      const was = openingOf(b, k.year)[k.q];
+      // Ciò che non si nomina resta com'era: correggere il thu non cancella il chi.
+      const revenue = k.revenue ?? (was && (was.revenue || was.noSales) ? was.revenue : "");
+      const expenses = k.hasChi ? k.expenses : was?.expenses || 0;
+      const r = applyOpening(b, { year: k.year, quarters: { [k.q]: { revenue, expenses } } }, todayVN(now));
       if (r.error || r.skipped?.length) throw new RefuseMutation(r);
-      return r;
-    });
+      const said = openingOf(b, k.year)[k.q];
+      return `Quý ${k.q}/${k.year}: ` + (said ? [revenue !== "" ? `thu ${vndText(said.revenue)}` : "", said.expenses ? `chi ${vndText(said.expenses)}` : ""].filter(Boolean).join(", ") : "đã xoá số tự khai");
+    }));
   } catch (e) {
     if (!(e instanceof RefuseMutation)) throw e;
-    const why = e.payload.error || e.payload.skipped?.[0]?.why || "";
-    await sendText(uid, `⛔ Chưa ghi được số tự khai.\n` + (
-      /future/.test(why) ? `Quý ${k.q}/${year} chưa tới: chỉ khai được các quý đã qua hoặc quý hiện tại.`
-        : /1-4/.test(why) ? `Quý phải từ 1 đến 4 (bạn gõ quý ${k.q}).`
-          : `Bạn kiểm tra lại cách gõ giúp mình: "khai quý 1 thu 360tr".`));
+    await sendText(uid, `⛔ Chưa ghi được số tự khai. Bạn kiểm tra lại cách gõ giúp mình: "khai quý 1/${list[0].year} thu 360tr".`);
     return;
   }
   if (!saved.ok) { await sendText(uid, saveFailText(lang)); return; }
   sheetsQueue.touch(bookUid);
-  const res = saved.result;
-  const head = res.entries === 0
-    ? (res.replaced > 0 ? `✅ Đã xoá số tự khai của Quý ${k.q}/${year}.` : `Quý ${k.q}/${year} chưa có số tự khai nào.`)
-    : `✅ Đã ghi số tự khai cho Quý ${k.q}/${year}:\n📈 Thu: ${vndText(k.revenue)}` + (k.hasChi ? `\n📉 Chi: ${vndText(k.expenses)}` : "");
-  await sendText(uid, head + "\n\n" + taxStatus(yearPicture(getBook(bookUid).entries, { year, now })).vi);
+  const st = taxStatus(yearPicture(getBook(bookUid).entries, { year: list.at(-1).year, now }));
+  await sendText(uid, `✅ Đã ghi số tự khai\n${saved.result.map((t) => "📥 " + t).join("\n")}\n\n${L(lang, st.vi, st.en)}`);
 }
 
 // Collega lo zaloId a un account web e fonde il libro.
@@ -829,11 +1047,26 @@ async function linkZalo(uid, linkRes, lang) {
       "⚠️ Your entries were moved but the link didn't stick. Get a fresh code on the website and send it again."));
     return;
   }
+  // Un numero Zalo sta su UN account: rimasto anche sul vecchio, le voci
+  // continuavano ad arrivare lì mentre il bot diceva il contrario.
+  const others = Object.values(accounts).filter((a) => a.zaloId === uid && a.phone !== phone);
+  for (const a of others) {
+    delete a.zaloId;
+    if ((await persistAccountDurable(a.phone)).ok) continue;
+    for (const o of others) { o.zaloId = uid; persistAccount(o.phone); }
+    unlink(); persistAccount(phone);
+    await sendText(uid, L(lang, "⚠️ Mình chưa chuyển được kết nối, Zalo này vẫn nối với tài khoản cũ. Bạn lấy mã mới trên web rồi gửi lại nhé.",
+      "⚠️ I couldn't move the link; this Zalo is still tied to the old account. Get a fresh code on the website and try again."));
+    return;
+  }
   // Dopo il merge il libro è quello dell'ACCOUNT: la lingua giusta è la sua.
   const l2 = books["u:" + phone]?.profile?.lang || "vi";
   await sendText(uid, L(l2,
-    `✅ Đã kết nối với tài khoản ${acct?.name || phone}.\n` + (merged.moved ? `Đã chuyển ${merged.moved} khoản từ Zalo vào sổ của bạn.\n` : "") + "Từ giờ sổ trên Zalo và trên web là một.",
-    `✅ Linked to the account ${acct?.name || phone}.\n` + (merged.moved ? `Moved ${merged.moved} entries from Zalo into your book.\n` : "") + "From now on the Zalo and web books are one."));
+    `✅ Đã kết nối với tài khoản ${acct?.name || phone}.\n` + (merged.moved ? `Đã chuyển ${merged.moved} khoản từ Zalo vào sổ của bạn.\n` : "") + (merged.kept.length ? `Số tự khai ${merged.kept.join(", ")} giữ theo sổ trên web.\n` : "") +
+      (others.length ? `Zalo này không còn nối với tài khoản ${others[0].name || others[0].phone} nữa; các khoản cũ vẫn ở đó.\n` : "") + "Từ giờ sổ trên Zalo và trên web là một.",
+    `✅ Linked to the account ${acct?.name || phone}.\n` + (merged.moved ? `Moved ${merged.moved} entries from Zalo into your book.\n` : "") + (merged.kept.length ? `Self-declared ${merged.kept.join(", ")}: kept the web figures.\n` : "") +
+      (others.length ? `This Zalo is no longer linked to ${others[0].name || others[0].phone}; its entries stay there.\n` : "") + "From now on the Zalo and web books are one."));
+  if (termsAccepted(books["u:" + phone])) await flushHeld(uid, l2);
 }
 
 async function handleZaloEvent(event) {
@@ -1018,9 +1251,8 @@ async function adoptAnon(anonUid, phone) {
   const uid = String(anonUid);
   const out = await mergeBooksDurable(uid, "u:" + phone, (src, dst) => {
     const list = (src?.entries || []).filter((e) => !e.sample);
-    if (!dst.entries.length && src?.profile?.category) dst.profile.category = src.profile.category;
-    dst.entries.push(...list);
-    return list.length;
+    adoptTrade(src?.profile, dst.profile);
+    return addMissing(dst, list).moved;
   });
   if (out.ok) sheetsQueue.touch("u:" + phone);
   return out.ok ? out.result : 0;
@@ -1100,7 +1332,8 @@ app.delete("/api/link-agent", requireAuth, async (req, res) => {
 });
 
 // Cancellazione vera: account, libro e lead. Non resta una copia da recuperare.
-app.post("/api/account/delete", requireAuth, loginPhoneLimit, async (req, res) => {
+// Il limite va sulla sessione: legato al telefono nel corpo si aggirava.
+app.post("/api/account/delete", requireAuth, rateLimit({ windowMs: 15 * 60_000, max: 10, name: "delete-pin", keyFor: (req) => req.phone }), async (req, res) => {
   const { phone, account } = req;
   if (!checkPin(account, req.body?.pin)) return res.status(400).json({ error: "Mã PIN không đúng." });
   for (const a of Object.values(accounts)) if (a.agentPhone === phone) { delete a.agentPhone; await persistAccountDurable(a.phone); }
@@ -1154,6 +1387,7 @@ app.post("/api/claim", rateLimit({ windowMs: 15 * 60_000, max: 30, name: "claim"
   }
   const book = await mutateBookDurable("u:" + phone, (b) => {
     if (acct.name && !b.profile.name) b.profile.name = acct.name;
+    if (isNew) b.profile.lang = books["zalo:" + v.zaloId]?.profile?.lang || b.profile.lang;
     b.profile.terms = termsRecord("web");
   });
   if (!book.ok) return res.status(503).json({ error: SAVE_FAIL_VI });
@@ -1178,8 +1412,10 @@ app.post("/api/claim", rateLimit({ windowMs: 15 * 60_000, max: 30, name: "claim"
   }
   // Backstop già attivo (account collegato durevole); il marcatore sul libro
   // ormai rimosso resta best-effort per il caso "libro senza voci".
-  claimRegistry.markUsed(v.zaloId);
-  const adopted = await adoptAnon(req.body?.anonUid, phone);
+  claimRegistry.markUsed(v.zaloId, hashClaimToken(claimToken));
+  // Le prove fatte da anonimo entrano da sole solo in un account nuovo: in uno
+  // che esiste già il login normale le propone (POST /api/auth/adopt).
+  const adopted = isNew ? await adoptAnon(req.body?.anonUid, phone) : 0;
   res.json({ ok: true, token: out.token, account: publicAccount(acct), moved: merged.moved + adopted });
 });
 
@@ -1251,16 +1487,16 @@ app.post("/webhooks/payos", async (req, res) => {
 // ---- Estrazione da foto ----------------------------------------------------------
 app.post("/api/extract", needTerms, rateLimit({ windowMs: 15 * 60_000, max: 15, globalMax: 400, name: "extract" }), async (req, res) => {
   const { image, mediaType } = req.body || {};
-  if (!image) return res.status(400).json({ error: "Chưa có ảnh." });
+  if (typeof image !== "string" || !image) return res.status(400).json({ error: "Chưa có ảnh." });
   try {
     const extracted = await extractReceipt(image, mediaType || "image/jpeg");
     health.extract = null;
     res.json({ ok: true, extracted });
   } catch (e) {
     console.error("extract:", e.message);
-    const ours = !/^(bad |no JSON)/.test(e.message);
+    const ours = !badPhoto(e);
     if (ours) health.extract = { at: new Date().toISOString(), error: e.message.slice(0, 120) };
-    res.status(ours ? 502 : 422).json({ error: ours
+    res.status(ours ? 502 : 422).json({ code: ours ? "reader_down" : "unreadable", error: ours
       ? "Máy đọc ảnh đang trục trặc, không phải do ảnh của bạn. Bạn nhập tay bên dưới giúp mình nhé."
       : "Mình chưa đọc được ảnh này. Bạn chụp lại rõ số tiền, hoặc nhập tay bên dưới." });
   }
@@ -1285,13 +1521,14 @@ function publicProfile(profile) {
 const EMPTY_BOOK = () => ({ profile: { name: "", category: "services_goods", revenueEstimate: 0, lang: "vi" }, entries: [] });
 const readBook = (uid) => books[uid] || EMPTY_BOOK();
 
-function ledgerPayload(uid) {
+function ledgerPayload(uid, via = "web") {
   const b = readBook(uid);
   const now = new Date();
   // A gennaio si guarda ancora l'anno da chiudere, se il libro ne ha.
   const { q, year } = viewPeriod(b.entries, now);
   const pic = yearPicture(b.entries, { year, now });
-  const d = buildDeclaration(b, { year, q, now, web: true });
+  const d = buildDeclaration(b, { year, q, now, via });
+  const cur = quarterOf(now).year, next = year < cur ? totals(b.entries, { year: cur }) : null;
   const monthly = Array.from({ length: 12 }, () => ({ thu: 0, chi: 0 }));
   for (const e of b.entries) {
     // Una data è un giorno di calendario, non un istante: si legge la stringa.
@@ -1305,11 +1542,14 @@ function ledgerPayload(uid) {
     year: { revenue: pic.revenue, expenses: pic.expenses, net: pic.net, label: String(year) },
     quarter: { revenue: d.revenue, expenses: d.expenses, net: d.net, label: `Q${q}/${year}` },
     monthly,
-    thresholds: { ...thresholdStatus(pic.projection), status: pic.status },
-    taxStatus: taxStatus(pic, { web: true }),
-    filing: { kind: d.kind, deadline: d.deadline },
+    // projection null = troppo poco per stimare: la barra mostra il registrato
+    thresholds: { ...thresholdStatus(pic.projection ?? pic.revenue), projection: pic.projection, recorded: pic.revenue, status: pic.status },
+    // a gennaio si guarda l'anno chiuso: le voci nuove si vedono qui
+    next: next && (next.revenue || next.expenses) ? { year: cur, revenue: next.revenue, expenses: next.expenses } : null,
+    taxStatus: taxStatus(pic, { via }),
+    filing: { kind: d.kind, quarter: d.firstDue?.q ?? q, deadline: d.firstDue?.deadline ?? d.deadline },
     tax: { vat: d.vat, pit: d.pit, total: d.total, exempt: d.exempt, rates: d.rates, known: d.taxKnown },
-    deadline: { quarter: d.kind === "notice" ? String(year) : `Q${q}/${year}`, deadline: d.deadline },
+    deadline: { quarter: d.kind === "notice" ? String(year) : `Q${d.firstDue?.q ?? q}/${year}`, deadline: d.firstDue?.deadline ?? d.deadline },
     score: sosachScore(b, now),
   };
 }
@@ -1336,6 +1576,9 @@ app.post("/api/ledger", anonLimit, needTerms, async (req, res) => {
   const entryDate = date === undefined || date === "" ? todayVN() : date;
   if (typeof entryDate !== "string" || !realDate(entryDate))
     return res.status(400).json({ error: "Ngày không hợp lệ (YYYY-MM-DD)." });
+  // "29 12 26" nel campo data diventa l'anno 0026: la voce spariva dai conti.
+  if (entryDate < "2000-01-01" || entryDate > todayVN())
+    return res.status(400).json({ code: "bad_date", error: "Ngày chưa đúng: bạn ghi đủ 4 số của năm, và không chọn ngày sau hôm nay." });
   const entry = {
     id: "e" + Date.now() + Math.random().toString(36).slice(2, 6),
     type, amount: amountVnd,
@@ -1353,8 +1596,9 @@ app.post("/api/ledger", anonLimit, needTerms, async (req, res) => {
   res.json({ ok: true, entry });
 });
 
-app.delete("/api/ledger/:id", async (req, res) => {
+app.delete("/api/ledger/:id", anonLimit, async (req, res) => {
   const uid = uidFor(req);
+  if (!books[uid]) return res.json({ ok: true, removed: 0 });      // cancellare non fa nascere un libro
   const saved = await mutateBookDurable(uid, (b) => {
     const before = b.entries.length;
     b.entries = b.entries.filter((e) => e.id !== req.params.id);
@@ -1365,12 +1609,13 @@ app.delete("/api/ledger/:id", async (req, res) => {
   res.json({ ok: true, removed: saved.result });
 });
 
-app.post("/api/profile", anonLimit, async (req, res) => {
+// Il nome dell'attività è un dato personale: prima i termini.
+app.post("/api/profile", anonLimit, (req, res, next) => (String(req.body?.name || "").trim() ? needTerms(req, res, next) : next()), async (req, res) => {
   const uid = uidFor(req);
   const { name, category, revenueEstimate, lang } = req.body || {};
   const saved = await mutateBookDurable(uid, (b) => {
     if (name !== undefined) b.profile.name = String(name).slice(0, 120);
-    if (typeof category === "string" && Object.hasOwn(CATEGORIES, category)) b.profile.category = category;
+    if (typeof category === "string" && Object.hasOwn(CATEGORIES, category)) { b.profile.category = category; b.profile.categoryAt = new Date().toISOString(); }
     if (revenueEstimate !== undefined) b.profile.revenueEstimate = Math.max(0, Number(revenueEstimate) || 0);
     // lingua del bot/web: whitelist esplicita, come category — un valore fuori
     // da "vi"|"en" si ignora in silenzio, mai un 400 per un campo opzionale
@@ -1507,7 +1752,8 @@ app.post("/api/demo-seed", anonLimit, async (req, res) => {
   res.json({ ok: true, added: saved.result });
 });
 
-app.delete("/api/demo-seed", async (req, res) => {
+app.delete("/api/demo-seed", anonLimit, async (req, res) => {
+  if (!books[uidFor(req)]) return res.json({ ok: true, removed: 0 });
   const saved = await mutateBookDurable(uidFor(req), (b) => {
     const before = b.entries.length;
     b.entries = b.entries.filter((e) => !e.sample);
@@ -1547,7 +1793,7 @@ app.get("/api/export.csv", (req, res) =>
 // ---- Tờ khai 01/CNKD --------------------------------------------------------------
 app.get("/api/declaration", (req, res) => {
   const b = readBook(uidFor(req));
-  const d = buildDeclaration(b, { year: req.query.year, q: req.query.q, web: true });
+  const d = buildDeclaration(b, { year: req.query.year, q: req.query.q, via: "web" });
   const agent = req.account?.agentPhone ? accounts[req.account.agentPhone] : null;
   res.json({ ...d, agent: agent ? { name: agent.name, phone: agent.phone } : null });
 });
@@ -1621,7 +1867,7 @@ app.get("/api/agent/clients", requireAuth, (req, res) => {
 app.get("/api/agent/client/:phone", requireAuth, (req, res) => {
   const hit = agentClientOr404(req, res);
   if (!hit) return;
-  const payload = ledgerPayload("u:" + hit.phone);
+  const payload = ledgerPayload("u:" + hit.phone, "agent");
   // publicProfile redige solo il secret; l'URL del foglio resta — e va bene
   // per il PROPRIETARIO (il form di config lo rimostra), non per l'đại lý:
   // qui si riduce alla sola diagnostica, come nel roster.
@@ -1640,7 +1886,7 @@ app.get("/api/agent/client/:phone/declaration", requireAuth, (req, res) => {
   const hit = agentClientOr404(req, res);
   if (!hit) return;
   const b = getBook("u:" + hit.phone);
-  const d = buildDeclaration(b, { year: req.query.year, q: req.query.q, web: true });
+  const d = buildDeclaration(b, { year: req.query.year, q: req.query.q, via: "agent" });
   res.json({
     ok: true,
     client: { phone: hit.phone, name: b.profile.name || hit.client.name || hit.phone },
@@ -1664,7 +1910,8 @@ const botProblems = () => {
   return [
     ...(refreshHealth.lastError || (zalo.configured && zalo.expired && !zalo.hasRefresh) ? ["zalo_token"] : []),
     ...(sendHealth.lastError ? ["zalo_send"] : []),
-    ...(health.extract ? ["photo_reader"] : []),
+    // un guasto isolato non resta acceso per giorni in attesa di una foto buona
+    ...(health.extract && Date.now() - Date.parse(health.extract.at) < 2 * 3600_000 ? ["photo_reader"] : []),
   ];
 };
 // 503 quando il bot non sta rispondendo: per un controllo che avvisa Yuri. MAI

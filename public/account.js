@@ -354,12 +354,12 @@ function _json(o) {
         if (r.checkoutUrl) { window.location.href = r.checkoutUrl; return; }
         if (r.ok) { closeModal(); renderAcct(); } else fail(r);
       }));
-    $("#linkGo")?.addEventListener("click", async () => {
+    $("#linkGo")?.addEventListener("click", (ev) => busy(ev.currentTarget, async () => {
       const code = $("#linkCode").value.trim();
       if (!code) return $("#linkCode").focus();
       if (await linkAgent(code)) { hideError(); await renderAcct(); }
       if (ME) accountModal();
-    });
+    }));
     $("#agentOff")?.addEventListener("click", () => unlink("/api/link-agent", {
       title: t("Ngắt kết nối đại lý", "Disconnect agent"),
       body: t("Đại lý sẽ không xem được sổ của bạn nữa. Sổ của bạn vẫn giữ nguyên.", "The agent will no longer see your book. Your book stays as it is."),
@@ -487,7 +487,7 @@ function _json(o) {
         <span class="flag ${!c.sheets ? "off" : c.sheets.lastPushOk === false ? "warn" : "on"}" title="${escHtml(shTitle)}">Sheets</span>
         <span class="gr g${escHtml(c.score)}" title="${t("Điểm Sổ Sạch", "Sổ Sạch Score")}">${escHtml(c.score)}</span>`;
     };
-    const tax = (c) => c.exempt ? t("Không", "None") : c.taxKnown === false || c.quarterTax == null ? "—" : vnd(c.quarterTax);
+    const tax = (c) => ["empty", "partial", "early", "mayCross"].includes(c.yearStatus) ? "—" : c.exempt ? t("Không", "None") : c.taxKnown === false || c.quarterTax == null ? "—" : vnd(c.quarterTax);
     const quarter = escHtml(r.quarter);
     box.innerHTML = `<table>
       <tr><th>${t("Khách", "Client")}</th><th>${t("Số khoản", "Entries")}</th><th style="text-align:right">${t("Doanh thu ", "Revenue ")}${quarter}</th><th style="text-align:right">${t("Thuế ước tính", "Est. tax")}</th><th>${t("Kết nối", "Status")}</th><th></th></tr>
@@ -517,7 +517,7 @@ function _json(o) {
     showModal(`
       <div class="modal-head">${escHtml(d.client.name || d.client.phone)} — ${escHtml(d.quarter.label)}</div>
       <div class="modal-body">
-        <div class="conf-note">${t("Thu trong quý", "Income this quarter")}: <b>${vnd(d.quarter.revenue)}</b>${showTax ? ` · ${t("Thuế quý ước tính", "Est. quarterly tax")}: <b>${vnd(d.tax.total)}</b>` : ""}${d.filing ? ` · ${t("Hạn", "Due")}: <b>${escHtml(dmy(d.filing.deadline))}</b>` : ""}</div>
+        <div class="conf-note">${t("Thu trong quý", "Income this quarter")}: <b>${vnd(d.quarter.revenue)}</b>${showTax ? ` · ${t("Thuế quý ước tính", "Est. quarterly tax")}: <b>${vnd(d.tax.total)}</b>` : ""}${d.filing?.deadline ? ` · ${t("Hạn", "Due")}: <b>${escHtml(dmy(d.filing.deadline))}</b>` : ""}</div>
         ${d.taxStatus ? `<div class="conf-note">${escHtml(L(d.taxStatus))}</div>` : ""}
         <div class="ledger">${d.entries.length ? `<table>
           ${d.entries.slice(0, 30).map((e) => `<tr class="${e.type === "thu" ? "thu" : "chi"}"><td>${escHtml(dmy(e.date))}</td><td>${escHtml(e.counterparty || e.description)}</td><td class="amt">${e.type === "thu" ? "+" : "−"}${vnd(e.amount)}</td></tr>`).join("")}

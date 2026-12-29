@@ -77,7 +77,7 @@ const PAY = vocab("trả|!đóng|nộp|nhập|!sắm|thuê|thuế|!đổ|nạp|l
 const GUEST_GIVES = vocab("đưa|chuyển|gửi|đặt|!bo|tip|ck");
 const VAGUE_MONEY = vocab("mặt|!cọc|hàng|lại|!lãi|!lời|thừa|!nợ|tip|!thối");
 const YES = vocab("có|ok|oke|okay|okie|okê|oki|đúng|ừ|uh|uhm|ừm|ờ|dạ|vâng|yes|y|yep|chuẩn|phải");
-const YES_TAIL = vocab("rồi|đi|luôn|đó|ghi|giúp|dùm|giùm|vào|sổ|cho|nhé|nha|ạ|a|em|bạn|shop|anh|chị|mình|vậy");
+const YES_TAIL = vocab("rồi|!r|đi|luôn|đó|ghi|giúp|dùm|giùm|vào|sổ|cho|nhé|nha|ạ|a|em|bạn|shop|anh|chị|mình|vậy");
 const QUESTION_END = vocab("hả|hở|hử|không|ko|!hông|!chưa|gì|nào|sao|!đâu|nhỉ|!nhiêu");
 const QUESTION_ANY = / (bao nhieu|the nao|lam sao|la gi|cai gi|tai sao|vi sao|khi nao|o dau|bao gio|co phai|phai khong|duoc khong|co can|cach dung|cho (?:\S+ )?hoi) /;
 const WEEKDAY = vocab("hai|ba|tư|năm|sáu|bảy|bẩy");
@@ -793,7 +793,10 @@ function implicit(toks, ctx, out) {
     if (suggestions.length) return { suggestions };
   }
   if (amounts.some((a) => a.kind === "bad") || main.length > 1) return null;
-  if (["sửa", "sua", "xoá", "xóa", "xoa", "huỷ", "hủy", "huy", "bỏ"].includes(first.raw)) return null;       // corregge, non registra
+  // corregge, non registra; "sửa xe 200k" invece è una riparazione (fatta o pagata: si chiede)
+  const repair = first.f === "sua" && toks[1]?.t === "w" && !toks.some((t) => ["thanh", "sang"].includes(t.f))
+    && !["lai", "khoan", "cai", "so", "gia", "tien", "don", "gium", "giup", "dum", "minh", "em", "cho", "thu", "chi", "mua", "ban", "vua", "cuoi", "tu", "la"].includes(toks[1].f);
+  if (!repair && ["sửa", "sua", "xoá", "xóa", "xoa", "huỷ", "hủy", "huy", "bỏ"].includes(first.raw)) return null;
   if (!main.length) {
     const [a] = amounts;
     return toks.length && a?.kind === "small" && a.i === 0 && a.j === toks.length && a.v >= 100 ? out({ amount: a.v }) : null;
@@ -1033,6 +1036,23 @@ const noteFor = (partial, v) => {
   const spent = digits && partial.options && [1e3, 1e6].some((k) => partial.options[0] + Number(digits.padEnd(3, "0")) * k === v);
   return spent ? partial.description.slice(digits.length + 1) : partial.description;
 };
+// "Dạ vâng ạ", "ok bạn", "dung r": un sì detto a modo suo. E un no.
+const ALSO_YES = vocab("được|!dc|!đc");
+const NO_WORD = vocab("không|ko|k|!hông|!khỏi|huỷ|hủy|thôi|no|!đừng|!bỏ|cancel");
+const NO_TAIL = vocab("ghi|!lưu|xoá|xóa|!nữa|!cần|!muốn|!đồng|!ý|qua|đi|nhé|nha|ạ|a|em|bạn|shop|anh|chị|mình|!đâu|vậy|khoản|!này|!đó|!phải|!cảm|!ơn|!dạ");
+const words = (raw) => lex(raw).toks.filter((t) => t.t !== "p");
+export function saidYes(raw) {
+  const w = words(raw), yes = (t) => isWord(t, YES) || isWord(t, ALSO_YES);
+  if (!w.length) return String(raw ?? "").includes("👍");
+  return !/\?/.test(raw) && (yes(w[0]) || w[0].raw === "1") && w.slice(1).every((t) => yes(t) || isWord(t, YES_TAIL));
+}
+export function saidNo(raw) {
+  const w = words(raw).filter((t, i) => i || t.f !== "da");
+  if (/\?/.test(raw) || !w.length) return false;
+  return /^(khong|ko|k) (dong y|xoa|ghi|can|luu)$|^(dung (xoa|ghi)|bo qua)$/.test(w.map((t) => t.f).join(" "))
+    || (isWord(w[0], NO_WORD) && w.slice(1).every((t) => isWord(t, NO_WORD) || isWord(t, NO_TAIL)));
+}
+
 export function completeMoney(partial, raw, { today = todayVN() } = {}) {
   if (!partial || !["needsType", "needsConfirm", "needsAmount", "needsUnit", "needsDate"].some((k) => partial[k])) return null;
   const line = String(raw ?? "").trim();

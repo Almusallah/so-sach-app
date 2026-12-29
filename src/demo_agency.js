@@ -96,7 +96,7 @@ export function demoAgency(real = new Date()) {
     const book = { profile: { name: c.name, category: c.cat }, entries };
     const tQ = totals(entries, { year, q });
     const tY = totals(entries, { year });
-    const { projection } = yearPicture(entries, { year, now });
+    const pic = yearPicture(entries, { year, now }), projection = pic.projection ?? pic.revenue;
     const tax = quarterlyTax(entries, c.cat, { year, q, now });   // motore fiscale vero
     const sc = sosachScore(book, now);                          // motore punteggio vero
     return {

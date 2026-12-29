@@ -17,7 +17,7 @@
 //  È la distinzione che un istituto di credito compra.
 // ============================================================================
 import { todayVN, realDate } from "./vndate.js";
-import { quarterOf } from "./tax.js";
+import { quarterOf, FIRST_TAX_YEAR } from "./tax.js";
 
 export const openingId = (year, q, type) => `open:${year}Q${q}:${type}`;
 const isOpening = (e) => typeof e?.id === "string" && e.id.startsWith("open:");
@@ -40,9 +40,8 @@ export function openingDate(year, q, today = todayVN()) {
 // partenza.
 export function applyOpening(book, { year, quarters }, today = todayVN()) {
   const y = Number(year);
-  if (!Number.isInteger(y) || y < 2000 || y > quarterOf(today).year) {
-    return { error: `bad year: ${JSON.stringify(year)}` };
-  }
+  if (!Number.isInteger(y) || y > quarterOf(today).year) return { error: `bad year: ${JSON.stringify(year)}` };
+  if (y < FIRST_TAX_YEAR) return { error: `Sổ Sạch chỉ tính từ năm ${FIRST_TAX_YEAR}.`, old: true };
   const skipped = [];
   const keep = [];
   const touched = new Set();
@@ -56,7 +55,12 @@ export function applyOpening(book, { year, quarters }, today = todayVN()) {
     for (const [type, key] of [["thu", "revenue"], ["chi", "expenses"]]) {
       const amount = Math.round(Number(vals?.[key]) || 0);
       if (amount < 0) { skipped.push({ q, why: `negative ${key}` }); continue; }
-      if (amount === 0) continue;                     // 0 = cancella, non registra
+      // Uno zero scritto per i ricavi vuol dire "quel trimestre non vendevo" e
+      // resta nel libro: senza, chi ha aperto a settembre non uscirebbe mai da
+      // "thiếu số liệu". Campo vuoto (o zero sulle spese, o sul trimestre in
+      // corso) = nessuna dichiarazione: toglie quella di prima.
+      const typed = vals?.[key] !== undefined && vals[key] !== null && String(vals[key]).trim() !== "";
+      if (amount === 0 && !(typed && type === "thu" && date !== today)) continue;
       keep.push({
         id: openingId(y, q, type),
         type, amount, date,
@@ -93,6 +97,7 @@ export function openingOf(book, year) {
     const q = Number(m[2]);
     out[q] = out[q] || { revenue: 0, expenses: 0 };
     out[q][m[3] === "thu" ? "revenue" : "expenses"] = e.amount;
+    if (m[3] === "thu" && e.amount === 0) out[q].noSales = true;
   }
   return out;
 }

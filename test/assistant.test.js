@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { makeAssistant, cleanReply, looksLikeQuestion, decorate, systemPrompt, assistantEnabled } from "../src/assistant.js";
+import { makeAssistant, cleanReply, looksLikeQuestion, asksSomething, decorate, systemPrompt, assistantEnabled } from "../src/assistant.js";
 import { sentByBot, sendText } from "../src/zalo.js";
 
 const ctx = { today: "2026-12-29", lang: "vi", linked: false, snapshot: null };
@@ -102,4 +102,19 @@ test("il prompt dice la legge verificata, non quella vecchia", () => {
   assert.match(p, /KHÔNG phải nộp tờ khai quý/);
   assert.match(p, /TNCN chỉ tính trên phần vượt 1 tỷ/);
   assert.ok(!/vẫn phải nộp tờ khai/i.test(p));
+});
+
+test("una voce completa non è una domanda per colpa di «cà chua» o «chị Hà»", async () => {
+  const { parseMoneyCommand } = await import("../src/amount.js");
+  const ask = (t) => asksSomething(t, parseMoneyCommand(t, { today: "2026-12-29" }));
+  for (const t of ["chi 100k cà chua", "chi 20k sữa chua", "thu 500k chị Hà", "chi 1tr trả nợ vay", "chi 300k mua váy", "chi 150k quạt hỏng", "thu 2tr\nchi 200k rau\nchi 100k cà chua", "thu 500k"])
+    assert.equal(ask(t), false, t);
+  for (const t of ["bán 500k có phải đóng thuế không", "thu 500k được không", "thu 500k chưa", "thu 500k?", "chi phí nào được trừ", "giá bao nhiêu", "bán 500k thì thuế bao nhiêu"])
+    assert.equal(ask(t), true, t);
+});
+
+test("isAgreement: «đồng ý» con le cortesie, mai una domanda o un rifiuto", async () => {
+  const { isAgreement } = await import("../src/terms.js");
+  for (const t of ["đồng ý", "ĐỒNG Ý", "đồng ý.", "Tôi đồng ý nhé", "ok đồng ý", "dạ em đồng ý ạ", "đồng ý luôn", "dong y", "I agree"]) assert.equal(isAgreement(t), true, t);
+  for (const t of ["không đồng ý", "đồng ý là sao", "đồng ý cái gì", "chưa đồng ý", "đồng ý?", "ok", "I disagree"]) assert.equal(isAgreement(t), false, t);
 });

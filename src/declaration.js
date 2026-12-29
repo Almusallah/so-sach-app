@@ -9,7 +9,7 @@
 //                      comunicazione dei ricavi (01/TKN-CNKD) entro il 31/01
 //    kind "quarterly"  dal trimestre in cui si supera 1 tỷ: 01/CNKD
 // ============================================================================
-import { totals, quarterlyTax, quarterDeadline, noticeDeadline, duePeriod, nextDeadline, CATEGORIES } from "./tax.js";
+import { totals, quarterlyTax, quarterDeadline, noticeDeadline, viewPeriod, FIRST_TAX_YEAR, nextDeadline, CATEGORIES } from "./tax.js";
 import { declaredRevenue } from "./opening.js";
 import { todayVN, vnDate } from "./vndate.js";
 
@@ -26,36 +26,64 @@ export function periodsFor(now = new Date()) {
   let [year, , ] = todayVN(now).split("-").map(Number);
   let q = Math.floor((Number(todayVN(now).slice(5, 7)) - 1) / 3) + 1;
   const out = [];
-  for (let i = 0; i < 5; i++) { out.push({ year, q, label: `Q${q}/${year}` }); if (--q === 0) { q = 4; year--; } }
+  for (let i = 0; i < 5 && year >= FIRST_TAX_YEAR; i++) { out.push({ year, q, label: `Q${q}/${year}` }); if (--q === 0) { q = 4; year--; } }
   return out;
 }
 
+// Che cosa manca al libro, detto in chiaro: "chưa có doanh thu quý 2, quý 3".
+function gaps(pic) {
+  const vi = [], en = [];
+  if (pic.missing.length) {
+    vi.push(`chưa có doanh thu ${pic.missing.map((q) => `quý ${q}`).join(", ")}`);
+    en.push(`has no revenue for ${pic.missing.map((q) => `Q${q}`).join(", ")}`);
+  }
+  if (pic.late) {
+    vi.push(`quý ${pic.late.q} mới có số liệu từ ${vnDate(pic.late.from)}`);
+    en.push(`only starts on ${vnDate(pic.late.from)} in Q${pic.late.q}`);
+  }
+  return T(`Sổ năm ${pic.year} ${vi.join("; ")}.`, `The ${pic.year} book ${en.join(" and ")}.`);
+}
+
 // La frase sullo stato fiscale dell'anno: UNA fonte per bot, sito e bozza.
-// `web`: sul sito non si scrivono comandi, si preme un pulsante.
-export function taxStatus(pic, { web = false } = {}) {
-  const add = web
-    ? T('Bấm "Mang sổ cũ sang" để thêm', 'Use "Bring your old book across" to add')
-    : T('Gõ "khai" để thêm', 'Type "khai" to add');
+// `via`: sul sito si preme un pulsante, su Zalo si scrive un comando, e il
+// commercialista che guarda un cliente non può fare né l'uno né l'altro.
+export function taxStatus(pic, { via = "zalo" } = {}) {
   const Y = pic.year, due = vnDate(noticeDeadline(Y));
+  const q0 = pic.missing?.[0] || pic.late?.q || 1;
+  const add = {
+    zalo: T(`Thêm phần còn thiếu: gõ "khai quý ${q0}/${Y} thu 300tr" (quý chưa bán hàng thì thu 0).`,
+      `Add what is missing: type "khai quý ${q0}/${Y} thu 300tr" (thu 0 for a quarter with no sales).`),
+    web: T(`Bấm "Mang sổ cũ sang" để thêm phần còn thiếu (quý chưa bán hàng thì điền 0).`,
+      `Use "Bring your old book across" to add what is missing (enter 0 for a quarter with no sales).`),
+    agent: T("Khách cần thêm phần còn thiếu.", "The client needs to add what is missing."),
+  }[via];
+  // Ad anno chiuso la data vale comunque, sopra o sotto soglia.
+  const until = pic.closed ? T(` Dù trên hay dưới 1 tỷ, hạn cho năm ${Y} là ${due}.`, ` Above or below 1 tỷ, the deadline for ${Y} is ${due}.`) : T("", "");
   const notice = T(
     `Từ 1 tỷ/năm trở xuống: không phải nộp thuế, không phải nộp tờ khai quý. Chỉ cần thông báo doanh thu cả năm (mẫu 01/TKN-CNKD), chậm nhất ${due}.`,
     `At or below 1 tỷ a year: no tax and no quarterly tờ khai. Just one notice of the year's revenue (mẫu 01/TKN-CNKD), by ${due}.`);
   const near = pic.projection > pic.limit * 0.9;
+  const lack = pic.partial ? gaps(pic) : null;
   switch (pic.status) {
-    case "empty": return { tone: "info", ...T(
+    case "old": return { tone: "info", ...T(
+      `Năm ${Y} áp dụng quy định cũ, Sổ Sạch không tính thuế cho năm này. Bạn hỏi cơ quan thuế nhé.`,
+      `${Y} was under the old rules: Sổ Sạch does not work out tax for it. Please ask the tax office.`) };
+    case "empty": return { tone: "info", ...(pic.expenses ? T(
+      `Sổ năm ${Y} chưa có khoản thu (tiền bán) nào, nên chưa nói được gì về thuế.`,
+      `The ${Y} book has no income (thu) yet, so there is nothing to say about tax.`) : T(
       `Năm ${Y} chưa có khoản nào trong sổ, nên chưa nói được gì về thuế.`,
-      `Nothing recorded for ${Y} yet, so there is nothing to say about tax.`) };
+      `Nothing recorded for ${Y} yet, so there is nothing to say about tax.`)) };
     case "crossed": return { tone: "warn", ...T(
-      `Doanh thu đã ghi năm ${Y} là ${vnd(pic.revenue)}, trên 1 tỷ: phải khai thuế theo quý (mẫu 01/CNKD).`,
-      `Recorded revenue for ${Y} is ${vnd(pic.revenue)}, above 1 tỷ: quarterly filing applies (mẫu 01/CNKD).`) };
-    case "mayCross": return { tone: "warn", ...(pic.partial ? T(
-      `Sổ mới có số liệu từ ${vnDate(pic.since)}. Tính theo số đã ghi, cả năm ${Y} có thể trên 1 tỷ. ${add.vi} doanh thu các quý trước cho đúng.`,
-      `The book only starts on ${vnDate(pic.since)}. Going by what is recorded, ${Y} may be above 1 tỷ. ${add.en} the earlier quarters.`) : T(
+      `Doanh thu đã ghi năm ${Y} là ${vnd(pic.revenue)}, trên 1 tỷ: phải khai thuế theo quý (mẫu 01/CNKD), từ quý ${pic.crossQ}.`,
+      `Recorded revenue for ${Y} is ${vnd(pic.revenue)}, above 1 tỷ: quarterly filing applies (mẫu 01/CNKD), from Q${pic.crossQ}.`) };
+    case "mayCross": return { tone: "warn", ...(lack ? T(
+      `${lack.vi} Tính theo số đã ghi, cả năm ${Y} có thể trên 1 tỷ. ${add.vi}${until.vi}`,
+      `${lack.en} Going by what is recorded, ${Y} may be above 1 tỷ. ${add.en}${until.en}`) : T(
       `Nếu cứ bán như vậy, cả năm ${Y} khoảng ${about(pic.projection)}, có thể vượt 1 tỷ. Từ quý vượt 1 tỷ thì phải khai thuế theo quý.`,
       `At this pace ${Y} would reach about ${about(pic.projection)}, possibly above 1 tỷ. Quarterly filing starts from the quarter that passes it.`)) };
     case "partial": return { tone: "info", ...T(
-      `Sổ mới có số liệu từ ${vnDate(pic.since)}, thiếu các tháng trước, nên chưa kết luận được. ${add.vi} doanh thu các quý trước.`,
-      `The book only starts on ${vnDate(pic.since)}; earlier months are missing, so no conclusion yet. ${add.en} earlier quarters.`) };
+      `${lack.vi} Thiếu số nên chưa kết luận được về thuế. ${add.vi}${until.vi}`,
+      `${lack.en} With figures missing there is no conclusion on tax yet. ${add.en}${until.en}`) };
     case "early": return { tone: "info", ...T(
       `Mới đầu năm ${Y}, còn sớm để ước tính cả năm.`,
       `It is early in ${Y}: too soon to estimate the full year.`) };
@@ -65,8 +93,8 @@ export function taxStatus(pic, { web = false } = {}) {
   }
 }
 
-export function buildDeclaration(book, { year, q, now = new Date(), web = false } = {}) {
-  const due = duePeriod(now);
+export function buildDeclaration(book, { year, q, now = new Date(), via = "zalo" } = {}) {
+  const due = viewPeriod(book.entries, now);
   const Y = Number(year) || due.year;
   const Q = [1, 2, 3, 4].includes(Number(q)) ? Number(q) : due.q;
   const t = totals(book.entries, { year: Y, q: Q });
@@ -78,7 +106,8 @@ export function buildDeclaration(book, { year, q, now = new Date(), web = false 
   const beforeCrossing = tax.exempt && pic.status === "crossed";
   const kind = tax.exempt && !beforeCrossing ? "notice" : "quarterly";
   const taxKnown = tax.known && !beforeCrossing;
-  const status = taxStatus(pic, { web });
+  const old = pic.status === "old";
+  const status = taxStatus(pic, { via });
 
   const notes = [T(status.vi, status.en)];
   if (kind === "quarterly") {
@@ -106,25 +135,29 @@ export function buildDeclaration(book, { year, q, now = new Date(), web = false 
 
   return {
     kind,
-    title: kind === "notice"
+    title: old ? T(`Số liệu năm ${Y}`, `Figures for ${Y}`) : kind === "notice"
       ? T(`Doanh thu năm ${Y}: bản nháp để thông báo`, `Revenue for ${Y}: draft for the yearly notice`)
       : T(`Tờ khai thuế quý ${Q}/${Y}: bản nháp`, `Quarterly tax return Q${Q}/${Y}: draft`),
-    form: kind === "notice"
+    form: old ? "Số liệu tham khảo" : kind === "notice"
       ? "Số liệu cho mẫu 01/TKN-CNKD — BẢN NHÁP / DRAFT"
       : "01/CNKD — BẢN NHÁP / DRAFT",
     period: kind === "notice" ? `Năm ${Y}` : `Quý ${Q} năm ${Y}`,
     year: Y, quarter: Q, periods: periodsFor(now),
     generatedAt: todayVN(now),
-    deadline: kind === "notice" ? noticeDeadline(Y) : quarterDeadline(Y, Q),
+    // Prima del superamento non c'è niente da consegnare: la prima scadenza vera
+    // è quella del trimestre che ha superato la soglia.
+    deadline: old || beforeCrossing ? null : kind === "notice" ? noticeDeadline(Y) : quarterDeadline(Y, Q),
+    firstDue: beforeCrossing ? { q: pic.crossQ, year: Y, deadline: quarterDeadline(Y, pic.crossQ) } : null,
     taxpayer: book.profile.name || "—",
     category: { key: book.profile.category, vi: cat.vi, en: cat.en },
     revenue: t.revenue, expenses: t.expenses, net: t.net,
-    yearRevenue: pic.revenue, yearExpenses: pic.expenses, yearStatus: pic.status, since: pic.since,
+    yearRevenue: pic.revenue, yearExpenses: pic.expenses, yearStatus: pic.status, since: pic.since, missing: pic.missing,
+    categoryChosen: !!book.profile.categoryAt,
     declaredRevenue: declaredRevenue(book.entries, { year: Y, q: Q }),
     yearDeclaredRevenue: declaredRevenue(book.entries, { year: Y }),
     projection: pic.projection,
     rates: tax.rates, vat: tax.vat, pit: tax.pit, pitCut: tax.pitCut, total: tax.total,
-    taxKnown, due: !beforeCrossing, exempt: tax.exempt,
+    taxKnown, due: !beforeCrossing && !old, exempt: tax.exempt,
     exemptNote: tax.exempt ? status.vi : null,
     notes,
     disclaimer: "Bản nháp do Sổ Sạch, công cụ thử nghiệm, soạn từ số liệu bạn ghi. Bạn chịu trách nhiệm kiểm tra trước khi nộp; nên hỏi lại đại lý thuế hoặc cơ quan thuế. / Draft prepared by Sổ Sạch, an experimental tool, from the figures you recorded. You are responsible for checking it before filing.",

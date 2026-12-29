@@ -42,6 +42,8 @@ export async function startBot({ now, port, env = {} }) {
       message: { msg_id: "c" + ++n, ...message }, timestamp: String(Date.now() + n) } });
     // L'ACK precede l'elaborazione: si aspetta la risposta, o si constata che non c'è.
     for (let i = 0; i < 60 && !sent.slice(from).some((s) => s.to === uid); i++) await new Promise((r) => setTimeout(r, 20));
+    // Più messaggi di fila (voci in attesa, foto in coda): si aspetta il silenzio.
+    for (let k = -1; k !== sent.length;) { k = sent.length; await new Promise((r) => setTimeout(r, 30)); }
     return sent.slice(from).filter((s) => s.to === uid).map((s) => s.text).join("\n---\n");
   };
   return {

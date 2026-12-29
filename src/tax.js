@@ -106,40 +106,91 @@ const pitCutRate = (year, annual) => ((year === 2026 || year === 2027) && annual
 // gennaio un solo incasso da 3 milioni "proiettava" 1,1 tỷ e il bot gridava
 // alla soglia superata.
 const MIN_DAYS = 30;
+// Prima del 2026 valevano altre regole (thuế khoán): si mostrano i conti e basta.
+export const FIRST_TAX_YEAR = 2026;
 
-// La fotografia di un anno: cosa dice il libro, e cosa NON può dire.
-//   status: "empty"     nessuna voce in quell'anno
-//           "crossed"   ricavi REGISTRATI oltre la soglia: è un fatto
-//           "mayCross"  a questo ritmo la supererebbe: è una stima
-//           "partial"   il libro comincia ad anno iniziato: niente verdetto
-//           "early"     primi giorni dell'anno: troppo presto
-//           "under"     sotto soglia
-export function yearPicture(entries, { year, now = new Date() } = {}) {
-  const today = ymd(now), cur = +today.slice(0, 4);
-  const Y = Number(year) || cur;
-  const closed = Y < cur;
-  const { revenue, expenses, net } = totals(entries, { year: Y });
-  // Un'apertura dichiarata ("khai") copre il suo trimestre dall'inizio.
-  let since = null;
+const qOf = (month) => Math.floor((month - 1) / 3) + 1;
+const qStart = (year, q) => `${year}-${String(q * 3 - 2).padStart(2, "0")}-01`;
+const qEnd = (year, q) => new Date(Date.UTC(year, q * 3, 0)).toISOString().slice(0, 10);
+
+// Di quali trimestri il libro sa qualcosa. Contano SOLO gli incassi e i saldi
+// dichiarati con "khai" (anche zero: "in quel trimestre non vendevo"): una
+// spesa di gennaio non dice niente sulle vendite di gennaio.
+//   missing  trimestri passati senza un incasso né un saldo
+//   late     il libro comincia a trimestre inoltrato: { q, from }
+//   run      l'ultimo tratto continuo, da cui si misura il ritmo
+function coverage(entries, Y, today) {
+  const cur = +today.slice(0, 4), closed = Y < cur;
+  const last = closed ? 4 : Y === cur ? qOf(+today.slice(5, 7)) : 0;
+  const live = {}, declared = {};
   for (const e of entries) {
     const p = partsOf(e.date);
-    if (!p || p.year !== Y) continue;
-    const from = e.provenance === "declared"
-      ? `${Y}-${String(Math.floor((p.month - 1) / 3) * 3 + 1).padStart(2, "0")}-01` : ymd(e.date);
-    if (!since || from < since) since = from;
+    if (!p || p.year !== Y || e.type !== "thu") continue;
+    const q = qOf(p.month), d = ymd(e.date);
+    if (e.provenance === "declared") declared[q] = (declared[q] || 0) + e.amount;
+    else if (!live[q] || d < live[q]) live[q] = d;
   }
-  const base = { year: Y, closed, revenue, expenses, net, since, limit: THRESHOLDS.taxFree };
-  if (!since) return { ...base, days: 0, partial: false, projection: 0, status: "empty" };
+  const known = (q) => !!live[q] || declared[q] !== undefined;
+  const noSales = (q) => declared[q] === 0 && !live[q];      // "in quel trimestre non vendevo"
+  const elapsed = [1, 2, 3, 4].slice(0, last);
+  if (!elapsed.some(known)) return { none: true, missing: [], late: null, run: null, since: null };
 
-  const partial = since > `${Y}-01-31`;
-  const days = daysBetween(partial ? since : `${Y}-01-01`, closed ? `${Y}-12-31` : today);
+  // il trimestre in corso manca solo se è già andato avanti un mese
+  const over = (q, day) => daysBetween(qStart(Y, q), day) > 31;
+  const missing = elapsed.filter((q) => !known(q) && (closed || q < last || over(q, today)));
+  const opens = elapsed.find((q) => live[q]);
+  const late = opens && declared[opens] === undefined && over(opens, live[opens]) && !noSales(opens - 1)
+    ? { q: opens, from: live[opens] } : null;
+
+  let end = last;
+  while (!known(end)) end--;
+  let start = end;
+  while (start > 1 && known(start - 1) && !noSales(start - 1) && late?.q !== start) start--;
+  const whole = declared[start] !== undefined || (start === 1 ? !late : known(start - 1) && !noSales(start - 1));
+  const from = whole ? qStart(Y, start) : live[start];
+  const to = end === last && !closed ? today : qEnd(Y, end);
+  let revenue = 0;
+  for (let q = start; q <= end; q++) revenue += totals(entries, { year: Y, q }).revenue;
+  const first = elapsed.find(known);
+  return {
+    missing, late, run: { days: daysBetween(from, to), revenue },
+    since: declared[first] !== undefined ? qStart(Y, first) : live[first],
+  };
+}
+
+// La fotografia di un anno: cosa dice il libro, e cosa NON può dire.
+//   status: "old"       prima del 2026: altre regole, niente verdetto
+//           "empty"     nessun incasso in quell'anno
+//           "crossed"   ricavi REGISTRATI oltre la soglia: è un fatto
+//           "mayCross"  a questo ritmo la supererebbe: è una stima
+//           "partial"   mancano mesi o trimestri: niente verdetto
+//           "early"     primi giorni dell'anno: troppo presto
+//           "under"     sotto soglia
+//   projection: null quando non c'è ancora abbastanza per stimare.
+export function yearPicture(entries, { year, now = new Date() } = {}) {
+  const today = ymd(now), cur = +today.slice(0, 4);
+  const Y = Number(year) || cur, closed = Y < cur;
+  const { revenue, expenses, net } = totals(entries, { year: Y });
+  const c = coverage(entries, Y, today);
+  const partial = !!c.late || c.missing.length > 0;
+  // il trimestre in cui il cumulato supera la soglia: da lì si dichiara
+  let sum = 0, crossQ = 0;
+  for (let q = 1; q <= 4 && !crossQ; q++) if ((sum += totals(entries, { year: Y, q }).revenue) > THRESHOLDS.taxFree) crossQ = q;
+  const base = { year: Y, closed, revenue, expenses, net, crossQ, since: c.since, missing: c.missing, late: c.late, partial, limit: THRESHOLDS.taxFree };
+  if (Y < FIRST_TAX_YEAR) return { ...base, projection: null, status: "old" };
+  if (c.none) return { ...base, projection: null, status: "empty" };
+
+  const rate = c.run.days >= MIN_DAYS ? c.run.revenue / c.run.days : null;
+  const left = Math.max(0, 365 - daysBetween(`${Y}-01-01`, today));
   const pace = closed && !partial ? revenue
-    : days >= MIN_DAYS ? Math.round((revenue / days) * 365) : null;
+    : rate === null ? null
+    // con dei mesi mancanti si suppone che si vendesse anche lì: è un avviso
+    : Math.round(partial ? Math.max(revenue, rate * 365) : revenue + rate * left);
   const status = revenue > THRESHOLDS.taxFree ? "crossed"
     : pace !== null && pace > THRESHOLDS.taxFree ? "mayCross"
     : partial ? "partial"
     : pace === null ? "early" : "under";
-  return { ...base, days, partial, projection: pace ?? revenue, pace, status };
+  return { ...base, projection: pace, status };
 }
 
 // Imposte di UN trimestre, metodo percentuale sui ricavi.
@@ -158,7 +209,7 @@ export function quarterlyTax(entries, categoryKey, { year, q, now = new Date() }
   const over = (n) => Math.max(0, n - THRESHOLDS.taxFree);
   const reached = over(before + revenue) > 0;
   const none = { vat: 0, pit: 0, pitCut: 0, total: 0, exempt: !reached, rates, known: true, crossedHere: false, pic };
-  if (!reached) return none;
+  if (!reached || pic.status === "old") return { ...none, known: pic.status !== "old" };
 
   // Contano i ricavi REGISTRATI: una stima oltre il tetto è un avviso, non un
   // motivo per tacere l'imposta.
@@ -169,7 +220,7 @@ export function quarterlyTax(entries, categoryKey, { year, q, now = new Date() }
   const pitCut = Math.round(pitFull * pitCutRate(pic.year, annual));
   const vat = Math.round(revenue * cat.vat);
   return { ...none, vat, pit: pitFull - pitCut, pitCut, total: vat + pitFull - pitCut,
-    crossedHere: q > 1 && over(before) === 0, mayPassCap: (pic.pace ?? 0) > cap ? cap : 0 };
+    crossedHere: q > 1 && over(before) === 0, mayPassCap: (pic.projection ?? 0) > cap ? cap : 0 };
 }
 
 // Stato soglie per la dashboard ("ti stai avvicinando a…").
@@ -193,6 +244,16 @@ export function duePeriod(now = new Date()) {
   const q = Math.floor((month - 1) / 3) + 1;
   if ((month - 1) % 3 !== 0) return { year, q };
   return q === 1 ? { year: year - 1, q: 4 } : { year, q: q - 1 };
+}
+
+// Il periodo da mostrare: quello in scadenza se il libro ne sa qualcosa,
+// altrimenti quello corrente. A gennaio basta UNA voce dell'anno chiuso, anche
+// senza Q4: la comunicazione o la dichiarazione è di quell'anno.
+export function viewPeriod(entries, now = new Date()) {
+  const due = duePeriod(now), { q, year } = quarterOf(now);
+  const has = (y, k) => entries.some((e) => { const p = partsOf(e.date); return p && p.year === y && (!k || qOf(p.month) === k); });
+  const old = due.year < year ? has(due.year) : has(due.year, due.q);
+  return old || !has(year, q) ? due : { year, q };
 }
 
 export function nextDeadline(now = new Date()) {

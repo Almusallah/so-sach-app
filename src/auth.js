@@ -25,9 +25,13 @@ export function hashPin(pin, salt) {
   return crypto.scryptSync(String(pin), salt, 32).toString("hex");
 }
 
+// La firma copre anche la nascita dell'account: cancellato e rifatto con lo
+// stesso numero, i vecchi accessi non aprono il libro nuovo.
+const macOf = (phone, exp) => crypto.createHmac("sha256", SECRET)
+  .update(`${phone}.${exp}.${accounts[phone]?.createdAt || ""}`).digest("hex").slice(0, 32);
 export function makeToken(phone) {
   const exp = Date.now() + TOKEN_DAYS * 864e5;
-  const mac = crypto.createHmac("sha256", SECRET).update(`${phone}.${exp}`).digest("hex").slice(0, 32);
+  const mac = macOf(phone, exp);
   return `${phone}.${exp}.${mac}`;
 }
 
@@ -36,7 +40,7 @@ export function verifyToken(token) {
   if (!phone || !expStr || !mac) return null;
   const exp = Number(expStr);
   if (!exp || Date.now() > exp) return null;
-  const want = crypto.createHmac("sha256", SECRET).update(`${phone}.${exp}`).digest("hex").slice(0, 32);
+  const want = macOf(phone, exp);
   try {
     if (!crypto.timingSafeEqual(Buffer.from(mac), Buffer.from(want))) return null;
   } catch { return null; }

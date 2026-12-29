@@ -65,9 +65,9 @@ export const COMMANDS = [
   {
     key: "fix", pattern: true, match: ["sua", "xoa", "sua lai", "undo", "delete", "fix"], icon: "✏️",
     label_vi: 'Gõ "sửa"',
-    desc_vi: "xoá khoản vừa ghi nếu sai, rồi gửi lại",
+    desc_vi: "sửa số tiền hoặc xoá khoản vừa ghi",
     label_en: 'Type "undo"',
-    desc_en: "deletes the last entry if it's wrong, then resend it",
+    desc_en: "change or delete the last entry",
   },
   {
     key: "khai", pattern: true, match: ["khai"], icon: "📥",
@@ -201,15 +201,83 @@ export function parseKhaiCommand(raw) {
   const n = normalize(raw).replace(/\s+/g, " ");
   if (n !== "khai" && !n.startsWith("khai ")) return null;
   if (n === "khai") return { help: true };
-  const m = /^khai quy ?(\d+)(?:[ /.-]+(?:nam )?(20\d\d))? thu (.+?)(?: chi (.+))?$/.exec(n);
+  const m = /^khai quy ?(\d+)(?:[ /.-]+(?:nam )?(20\d\d))? (?:thu (.+?)(?: chi (.+))?|chi (.+))$/.exec(n);
   if (!m) return { help: true };
   // dopo normalize "0đ" è "0d": lo 0 esplicito si riconosce prima di parseAmount
   const amt = (s) => (/^0+ ?(d|vnd)?$/.test(s) ? 0 : parseAmount(s));
-  const revenue = amt(m[3]);
-  const hasChi = m[4] !== undefined;
-  const expenses = hasChi ? amt(m[4]) : 0;
-  if (revenue === null || expenses === null) return { help: true };
-  return { q: Number(m[1]), ...(m[2] ? { year: Number(m[2]) } : {}), revenue, expenses, hasChi };
+  const at = { q: Number(m[1]), ...(m[2] ? { year: Number(m[2]) } : {}) };
+  const spent = m[4] ?? m[5], hasChi = spent !== undefined;
+  // revenue null = non detto: resta quello che c'era ("khai quý 2 chi 100tr")
+  const revenue = m[3] === undefined ? null : amt(m[3]);
+  const expenses = hasChi ? amt(spent) : 0;
+  if ((m[3] !== undefined && revenue === null) || expenses === null) {
+    const bare = [m[3], spent].find((x) => /^[1-9]\d{0,2}$/.test(x || ""));
+    return { help: true, ...(bare ? { unit: bare } : {}) };       // "380": triệu o nghìn?
+  }
+  return { ...at, revenue, expenses, hasChi };
+}
+
+// Più trimestri in un messaggio, a capo o in fila: null, { help } o una lista.
+export function parseKhaiList(raw) {
+  const text = String(raw ?? "").normalize("NFC").trim();
+  if (!/^khai(\s|$)/i.test(text)) return parseKhaiCommand(raw);
+  const pieces = text.replace(/(^|\s)khai(?=\s|$)/gi, "$1").trim().split(/\s*[\n;]+\s*|[,.]?\s+(?=qu[yý]\s?\d)/i).filter(Boolean);
+  if (pieces.length < 2) { const k = parseKhaiCommand(raw); return k?.help ? k : k && [k]; }
+  const list = pieces.map((x) => parseKhaiCommand("khai " + x));
+  return list.find((k) => k.help) || list;
+}
+
+// "quý 1 thu 360tr", scritto senza "khai": è il totale di un trimestre, non un
+// incasso di oggi. Il chiamante chiede conferma.
+export function parseQuarterTotal(raw) {
+  const m = /^(?:doanh thu )?(?:quy|q) ?([1-4])(?:[ /.-]*(?:nam )?(20\d\d))?[ ,:]+(?:(?:thu|ban|duoc|dc|doanh|ve|toi|minh|em|quan|tiem|shop|la) )+(.+)$/.exec(normalize(raw));
+  const revenue = m && parseAmount(m[3]);
+  return revenue ? { q: Number(m[1]), ...(m[2] ? { year: Number(m[2]) } : {}), revenue, expenses: 0, hasChi: false } : null;
+}
+// "tháng 8 bán được 45tr", "cả năm bán 800tr": torna il mese, o "year".
+export function totalOf(raw) {
+  const m = /^(?:doanh thu )?(?:thang ?(\d{1,2})|(ca nam|nam nay))(?= )/.exec(normalize(raw));
+  return m ? (m[2] ? "year" : Number(m[1])) : null;
+}
+
+// "sửa thành 500k", "sửa thu 500k thành 600k", "xoá khoản 1tr", "nhầm rồi".
+//   { amount, type?, old? }  il numero giusto (old = la voce da correggere)
+//   { old? , del: true }     via una voce, l'ultima o quella di quell'importo
+//   { unclear: true }        vuole correggere, ma non si legge come
+// "sửa xe 200k" è una riparazione: null.
+const FIX_FILLER = /^(?:(?:lại|lai|giúp|giup|dùm|dum|giùm|gium|mình|minh|em|cho|khoản|khoan|cái|số|so|tiền|tien|vừa rồi|vua roi|vừa ghi|vua ghi|vừa nhập|vừa|cuối|cuoi|này|nay|đó|do|là|phải|phai|rồi|roi|từ|tu|mới|moi|thành|thanh)(?:[\s,:.]+|$))+/i;
+const FIX_TAIL = /[\s,.!]*(?:mới đúng|moi dung|nhé|nhe|nha|ạ|đi|rồi|giúp mình|giup minh)?[\s.!]*$/i;
+function amountInside(text) {
+  const w = text.split(/\s+/);
+  for (let n = Math.min(4, w.length); n; n--) for (let i = 0; i + n <= w.length; i++) {
+    const v = parseAmount(w.slice(i, i + n).join(" "));
+    if (v) return v;
+  }
+  return null;
+}
+export function parseCorrection(raw) {
+  const s = String(raw ?? "").normalize("NFC").trim().replace(/\s+/g, " ");
+  const m = /^(?:(sửa|sua|đổi|doi|chỉnh|chinh)|(xoá|xóa|xoa|huỷ|hủy|huy|bỏ)|((?:ghi |gõ |nhập |mình |em )*(?:nhầm|nham|lộn|sai)))(?=[\s,.:!]|$)[\s,.:!]*/i.exec(s);
+  if (!m) return null;
+  const rest = s.slice(m[0].length).replace(FIX_TAIL, "");
+  const read = (x) => {
+    const t = /^(?:(thu|bán|ban)|(chi|mua))\s+(.+)$/i.exec(x.trim().replace(FIX_FILLER, ""));
+    const amount = parseAmount(t ? t[3].replace(FIX_FILLER, "") : x.trim().replace(FIX_FILLER, ""));
+    return amount ? { amount, ...(t ? { type: t[1] ? "thu" : "chi" } : {}) } : null;
+  };
+  const bare = !rest.replace(FIX_FILLER, "").trim();
+  if (m[2]) {
+    if (bare) return rest ? { del: true } : null;          // "xoá" da solo è già un comando
+    const old = read(rest)?.amount || (/^(khoản|khoan|cái)\s/i.test(rest) && amountInside(rest));
+    return old ? { del: true, old } : null;
+  }
+  const cut = /^(.*?)\s*(?:(?:^|\s)(?:thành|thanh|sang)\s|->|→|=>)\s*(.+)$/i.exec(rest);
+  if (cut) {
+    const now = read(cut[2]), old = amountInside(cut[1]);
+    return now ? { ...now, ...(old ? { old } : {}) } : { unclear: true };
+  }
+  if (bare) return m[3] ? { del: true } : null;
+  return read(rest) || (/^(lại|lai)\s/i.test(rest) || m[3] && /\d/.test(rest) ? { unclear: true } : null);
 }
 
 // "quý 4", "quý 4/2026", "quý trước", "sổ 2026", "năm ngoái": un periodo
@@ -230,14 +298,14 @@ export function parsePeriod(raw, { year, q }) {
 
 // Il primo contatto: chi ha il libro vuoto non ha bisogno di otto comandi e di
 // un riepilogo di zeri, ma di UN esempio da copiare.
-export function firstStepText(lang = "vi") {
+export function firstStepText(lang = "vi", { ask = true } = {}) {
   return lang === "en"
     ? "📒 Your book is still empty. Try one now:\n\n" +
       "• type \"thu 500k\" for a sale\n• type \"chi 200k rau\" for a purchase\n• or send a photo of a receipt\n\n" +
-      "Sổ Sạch is an experiment and it's free. Type \"menu\" to see everything, or just ask me."
+      "Sổ Sạch is an experiment and it's free. Type \"menu\" to see everything" + (ask ? ", or just ask me." : ".")
     : "📒 Sổ của bạn còn trống. Thử ghi một khoản nhé:\n\n" +
       "• gõ \"thu 500k\" khi bán được hàng\n• gõ \"chi 200k rau\" khi mua hàng\n• hoặc gửi ảnh hoá đơn\n\n" +
-      "Sổ Sạch đang thử nghiệm và miễn phí. Gõ \"menu\" để xem hết, hoặc cứ hỏi mình.";
+      "Sổ Sạch đang thử nghiệm và miễn phí. Gõ \"menu\" để xem hết" + (ask ? ", hoặc cứ hỏi mình." : ".");
 }
 
 // Il menu nella lingua del profilo. I comandi vietnamiti restano validi anche

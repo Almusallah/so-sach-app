@@ -14,7 +14,7 @@
 // ============================================================================
 import { createHash } from "node:crypto";
 import { getAccessToken, tokenStatus } from "./zalo_token.js";
-import { thresholdStatus } from "./tax.js";
+import { thresholdStatus, CATEGORIES } from "./tax.js";
 import { vnDate } from "./vndate.js";
 import { taxStatus } from "./declaration.js";
 
@@ -193,6 +193,13 @@ const nudgeSuffix = (projection, lang) => {
   return line ? `\n\n${line}` : "";
 };
 
+// Il mestiere decide le aliquote. L'ordine è quello di CATEGORIES (1, 2, 3).
+export function tradeQuestion(lang = "vi") {
+  const list = Object.values(CATEGORIES).map((c, i) => (lang === "en" ? `${i + 1}. ${c.en} (${c.examples_en})` : `${i + 1}. ${c.vi} (${c.examples_vi})`)).join("\n");
+  return lang === "en" ? `🏷️ What is your trade? The tax rate depends on it.\n${list}\nReply 1, 2 or 3.`
+    : `🏷️ Bạn kinh doanh gì? Tỉ lệ thuế tính theo ngành.\n${list}\nTrả lời 1, 2 hoặc 3.`;
+}
+
 // "quý": i conti del trimestre e COSA FARE. Le frasi sul fisco arrivano da
 // declaration.js, le stesse del sito: qui si impagina soltanto. I termini
 // fiscali restano vietnamiti anche in inglese, perché sono quelli dell'ufficio.
@@ -210,19 +217,24 @@ export function formatQuarterMessage(d, lang = "vi") {
   if (declared) L.push(en
     ? `(${vnd(declared)} of it is tự khai: self-declared, no receipts)`
     : `(trong đó ${vnd(declared)} là tự khai, chưa có chứng từ)`);
-  if (d.kind === "quarterly" && d.taxKnown) {
+  const taxed = d.kind === "quarterly" && d.taxKnown;
+  // L'aliquota dipende dal mestiere (3 volte tanto tra negozio e ristorante):
+  // finché la persona non l'ha detto non si mostra nessuna imposta.
+  if (taxed && d.categoryChosen) {
     // In Việt Nam il separatore decimale è la VIRGOLA: "1,5%", non "1.5%".
     const pct = (r) => { const s = (r * 100).toFixed(1).replace(".0", ""); return en ? s : s.replace(".", ","); };
     L.push("", `${en ? "Provisional tax" : "Thuế tạm tính"}: ${vnd(d.total)}`,
       `  • GTGT ${pct(d.rates.vat)}%: ${vnd(d.vat)}`,
-      `  • TNCN ${pct(d.rates.pit)}%: ${vnd(d.pit)}`);
+      `  • TNCN ${pct(d.rates.pit)}%: ${vnd(d.pit)}`,
+      en ? `  Trade: ${d.category.en} (change: type "ngành")` : `  Ngành: ${d.category.vi} (đổi: gõ "ngành")`);
   }
   L.push("", ...d.notes.map((n) => "• " + (en ? n.en : n.vi)));
   if (d.kind === "quarterly" && d.due) L.push("", `🗓️ ${en ? "Hạn nộp tờ khai (filing deadline)" : "Hạn nộp tờ khai"}: ${vnDate(d.deadline)}`);
+  if (taxed && !d.categoryChosen) L.push("", tradeQuestion(lang));
   L.push("", en
     ? "Draft from your own entries: you check it before filing."
     : "Bản nháp từ số bạn ghi: bạn kiểm tra lại trước khi nộp nhé.");
-  const nudge = d.yearStatus === "crossed" ? einvoiceNudge(d.projection, lang, process.env.MEINVOICE_REF_CODE || "") : "";
+  const nudge = d.yearStatus === "crossed" ? einvoiceNudge(d.yearRevenue, lang, process.env.MEINVOICE_REF_CODE || "") : "";
   if (nudge) L.push("", nudge);
   return L.join("\n");
 }
@@ -245,7 +257,7 @@ export function formatYearMessage(pic, lang = "vi", next = null) {
       : `Năm ${next.year} đến nay: thu ${vnd(next.revenue)}, chi ${vnd(next.expenses)} (gõ "sổ ${next.year}").`] : []),
     "",
     en ? 'Type "quarter" for the quarter.' : 'Gõ "quý" để xem theo quý.',
-    ...(pic.status === "crossed" ? [nudgeSuffix(pic.projection, lang)].filter(Boolean) : []),
+    ...(pic.status === "crossed" ? [nudgeSuffix(pic.revenue, lang)].filter(Boolean) : []),
   ].join("\n").trimEnd();
 }
 

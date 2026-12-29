@@ -51,7 +51,7 @@ SỔ SẠCH LÀ GÌ
 DÙNG THẾ NÀO (đây là toàn bộ những gì làm được)
 - Gửi ảnh hoá đơn hoặc tờ giấy ghi tay: tự đọc và ghi vào sổ.
 - Gõ nhanh: "thu 2tr4" là tiền bán, "chi 500k" là tiền mua. Có thể thêm ghi chú và "hôm qua": "chi 500k tiền rau hôm qua".
-- "quý": thu chi trong quý và việc cần làm về thuế; quý cũ gõ "quý 4/2026". "sổ": tổng kết cả năm; năm cũ gõ "sổ 2026". "sửa": xoá khoản vừa ghi. "khai": thêm thu chi các quý trước khi dùng Sổ Sạch, ví dụ "khai quý 1 thu 360tr". "menu": xem tất cả lệnh.
+- "quý": thu chi trong quý và việc cần làm về thuế; quý cũ gõ "quý 4/2026". "sổ": tổng kết cả năm; năm cũ gõ "sổ 2026". "sửa": sửa số tiền hoặc xoá khoản vừa ghi (ví dụ "sửa thành 500k"). "ngành": chọn ngành để tính tỉ lệ thuế. "khai": thêm thu chi các quý trước khi dùng Sổ Sạch, ví dụ "khai quý 1/2026 thu 360tr" (quý chưa bán hàng: "thu 0"). "menu": xem tất cả lệnh.
 - Trên web: xem sổ, tải sổ về file CSV (mở được bằng Excel), xem bản nháp tờ khai, chia sẻ sổ với đại lý thuế.
 - KHÔNG làm được: nộp tờ khai hay nộp thuế thay, xuất hoá đơn điện tử, nghe tin nhắn thoại, tính thuế cho nhà cho thuê hay cho doanh thu bán qua sàn đã bị khấu trừ thuế.
 
@@ -96,6 +96,7 @@ function contextNote({ today, lang, snapshot, linked }) {
     `Dữ liệu của hệ thống (không phải do người dùng viết). Hôm nay: ${today}. Ngôn ngữ đã chọn: ${lang === "en" ? "English" : "tiếng Việt"}.`,
     s && s.entries
       ? `Sổ của người này: ${s.entries} khoản; năm ${s.year}: thu ${vnd(s.revenue)}, chi ${vnd(s.expenses)}.`
+        + (s.next ? ` Năm ${s.next.year} đến nay: thu ${vnd(s.next.revenue)}, chi ${vnd(s.next.expenses)}.` : "")
       : "Sổ của người này đang trống: có lẽ là người mới, nên gợi ý bước đầu tiên thật dễ.",
     linked ? "Đã có tài khoản web." : "Chưa có tài khoản web (không bắt buộc).",
   ].join("\n");
@@ -109,6 +110,16 @@ const QUESTION = new RegExp("\\?\\s*$|(^|\\s)(" + [
   "duoc khong", "khong a", "khong shop", "tai sao", "vi sao", "khi nao", "o dau", "bao gio", "co mat phi", "how much", "how do",
 ].join("|") + ")(?=\\s|[?.!,]|$)|\\s(khong|ko|hong|ha|hen|nhi|vay|chua)[.!]*$");
 export const looksLikeQuestion = (raw) => QUESTION.test(foldVietnamese(raw).trim().replace(/\s+/g, " "));
+
+// Una voce completa ("chi 100k cà chua", "thu 500k chị Hà") è una domanda solo
+// se lo dice chiaramente: gli accenti distinguono "chua" da "chưa", "Hà" da "hả".
+const ASKING = /(^|\s)(bao nhieu|nhu the nao|the nao|lam sao|la gi|co phai|phai khong|duoc khong|khong a|khong shop|tai sao|vi sao|khi nao|bao gio|co mat phi|how much|how do)(?=\s|[?.!,]|$)/;
+export function asksSomething(raw, money) {
+  const clear = money && (money.entries || (money.type && money.amount && !Object.keys(money).some((k) => k.startsWith("needs"))));
+  if (!clear) return looksLikeQuestion(raw) || /(^|\s)n[àa]o(?=\s|[?.!,]|$)/i.test(String(raw).normalize("NFC"));
+  const s = String(raw).normalize("NFC").toLowerCase().replace(/\s+/g, " ").trim();
+  return s.endsWith("?") || ASKING.test(foldVietnamese(s)) || /\s(ở đâu|không|khong|ko|hông|hả|nhỉ|vậy|chưa)[.!]*$/.test(s);
+}
 
 const FALSE_CLAIM = /(^|[\s.,!])(mình|tôi|em|hệ thống)\s+(đã|vừa)\s+(ghi|lưu|xo[áà]|xóa|nộp|cập nhật|thêm)/iu;
 const URLISH = /(?:https?:\/\/|www\.)[^\s)]+/giu;

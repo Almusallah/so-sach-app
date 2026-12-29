@@ -6,7 +6,7 @@
 // ============================================================================
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseMoneyCommand, parseAmount, completeMoney } from "../src/amount.js";
+import { parseMoneyCommand, parseAmount, completeMoney, saidYes, saidNo } from "../src/amount.js";
 import { foldVietnamese } from "../src/text.js";
 
 const today = "2026-12-29";              // un martedì
@@ -445,4 +445,18 @@ test("completeMoney: ciò che non è una risposta torna null e segue il router",
     assert.equal(completeMoney(p, "1", { today }), null);
   assert.equal(completeMoney(parse("25k"), "1", { today }), null, "1 non dice se è thu o chi");
   assert.equal(completeMoney(parse("tiền rau 200k"), "2", { today }), null);
+});
+
+test("sì e no detti a modo proprio", () => {
+  const yes = ["1", "ok", "ok ạ", "dạ", "dạ vâng", "vâng ạ", "ừ", "đúng rồi", "đúng r", "dung r", "được", "có", "👍"];
+  const no = ["không", "ko", "thôi", "thôi không ghi nữa", "không cần", "huỷ", "dạ không", "không đồng ý", "đừng xoá", "bỏ qua", "không ạ", "no"];
+  const neither = ["ok không?", "không nhớ", "không biết nữa", "đúng là chưa hiểu", "1tr", "thu 500k", "không phải, 2 triệu", "có mất tiền không", "blah"];
+  for (const t of yes) assert.deepEqual([saidYes(t), saidNo(t)], [true, false], t);
+  for (const t of no) assert.deepEqual([saidYes(t), saidNo(t)], [false, true], t);
+  for (const t of neither) assert.deepEqual([saidYes(t), saidNo(t)], [false, false], t);
+});
+
+test("riparazione: fatta o pagata? si chiede, non si perde", () => {
+  for (const t of ["sửa xe 200k", "sua xe 200k", "sửa quạt 200k"]) assert.deepEqual([parse(t).needsType, parse(t).amount], [true, 200_000], t);
+  for (const t of ["sửa 200k", "sửa thành 200k", "sửa lại 200k", "sửa giá 100k thành 200k"]) assert.equal(parse(t), null, t);
 });

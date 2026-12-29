@@ -130,12 +130,14 @@ const I18N = {
   foot_rep: { vi: "Người đại diện theo pháp luật: YURI FRASSI — Chủ tịch Hội đồng thành viên", en: "Legal representative: YURI FRASSI — Chairman of the Members' Council" },
   foot_contact: { vi: "Điện thoại: 0373 771 521 · Email: yuri@officinegap.com · Website chính thức: sosach.com.vn", en: "Phone: 0373 771 521 · Email: yuri@officinegap.com · Official website: sosach.com.vn" },
   // dinamiche
-  card_thu: { vi: "Thu năm nay", en: "Income YTD" },
-  card_chi: { vi: "Chi năm nay", en: "Expenses YTD" },
+  card_thu: { vi: "Thu năm {y}", en: "Income {y}" },
+  card_chi: { vi: "Chi năm {y}", en: "Expenses {y}" },
   card_lai: { vi: "Còn lại (thu − chi)", en: "Left (in − out)" },
   bar_taxfree: { vi: "Ngưỡng chịu thuế (1 tỷ)", en: "Taxable threshold (1B)" },
   proj: { vi: "dự kiến cả năm", en: "projected/yr" },
-  tax_deadline: { vi: "Hạn nộp tờ khai quý", en: "Quarterly tờ khai due" },
+  recorded: { vi: "đã ghi", en: "recorded" },
+  next_year: { vi: "Năm {y} đến nay: thu {r}, chi {e}.", en: "{y} so far: in {r}, out {e}." },
+  tax_deadline: { vi: "Hạn nộp tờ khai quý {q}", en: "Q{q} tờ khai due" },
   confirm_title: { vi: "Xác nhận hoá đơn", en: "Confirm receipt" },
   conf_demo: { vi: " Bản demo: AI chưa kết nối, số liệu ví dụ — hãy sửa cho đúng rồi lưu.", en: " Demo mode: AI not connected, sample values — edit then save." },
   conf_ai: { vi: "AI đã đọc ảnh (độ tin cậy {c}%) — kiểm tra rồi lưu.", en: "AI read the image ({c}% confidence) — check and save." },
@@ -155,6 +157,8 @@ const I18N = {
   sample_cleared: { vi: "Đã xoá sổ mẫu", en: "Sample cleared" },
   sample_tag: { vi: "sổ mẫu", en: "sample" },
   del_arm: { vi: "Chạm lần nữa để xoá", en: "Tap again to delete" },
+  reader_down: { vi: "Máy đọc ảnh đang trục trặc, không phải do ảnh của bạn. Bạn nhập tay bên dưới giúp mình nhé.", en: "The photo reader is having trouble; it is not your photo. Please type the entry in below." },
+  more_entries_out: { vi: "… còn {n} khoản cũ hơn", en: "… {n} older entries" },
   more_entries: { vi: "… còn {n} khoản cũ hơn — xuất CSV để xem tất cả", en: "… {n} older entries — export CSV to see all" },
   // Bảng khách hàng của đại lý (#agentSec)
   as_kicker: { vi: "Đại lý thuế", en: "Tax agent" },
@@ -169,17 +173,17 @@ const I18N = {
   grade_C: { vi: "Khá, cần ghi đều tay hơn", en: "Fair, needs more regular entries" },
   grade_D: { vi: "Mới bắt đầu, cứ ghi tiếp!", en: "Just starting, keep going!" },
   score_note: { vi: "Điểm này chỉ đo độ đều và độ đầy đủ của sổ. Đây không phải điểm tín dụng.", en: "This only measures how regular and complete the book is. It is not a credit score." },
-  chart_title: { vi: " Dòng tiền 12 tháng", en: " 12-month cash flow" },
+  chart_title: { vi: "Dòng tiền năm {y}", en: "Cash flow {y}" },
   leg_thu: { vi: "Thu", en: "In" },
   leg_chi: { vi: "Chi", en: "Out" },
   d_made: { vi: "Ngày lập", en: "Prepared on" },
   d_due: { vi: "Hạn nộp", en: "Deadline" },
   d_declared: { vi: "Trong đó tự khai (chưa có chứng từ)", en: "Of which self-declared (no document)" },
-  op_btn: { vi: " Tôi đã ghi sổ theo cách khác", en: " I already keep books elsewhere" },
+  op_btn: { vi: "Mang sổ cũ sang", en: "Bring your old book across" },
   op_title: { vi: "Mang sổ cũ sang", en: "Bring your old book across" },
   op_why: {
-    vi: "Ngưỡng 1 tỷ tính theo doanh thu <b>cả năm</b>. Nếu bạn bắt đầu giữa năm, sổ thiếu các tháng trước nên Sổ Sạch không biết bạn đã tới ngưỡng hay chưa. Điền doanh thu từng quý theo sổ cũ (quyển tay, Excel, phần mềm khác) là đủ.",
-    en: "The 1 tỷ threshold is measured on <b>full-year</b> revenue. If you start mid-year the earlier months are missing, so Sổ Sạch can't tell whether you have reached it. Enter each quarter's revenue from your old book (notebook, Excel, another app)." },
+    vi: "Ngưỡng 1 tỷ tính theo doanh thu <b>cả năm</b>. Nếu bạn bắt đầu giữa năm, sổ thiếu các tháng trước nên Sổ Sạch không biết bạn đã tới ngưỡng hay chưa. Điền doanh thu từng quý theo sổ cũ (quyển tay, Excel, phần mềm khác) là đủ. Quý chưa mở bán thì điền 0. Quý đang có khoản trong sổ thì chỉ điền phần chưa ghi.",
+    en: "The 1 tỷ threshold is measured on <b>full-year</b> revenue. If you start mid-year the earlier months are missing, so Sổ Sạch can't tell whether you have reached it. Enter each quarter's revenue from your old book (notebook, Excel, another app). Enter 0 for a quarter before you opened. For a quarter already in the book, enter only what is not recorded yet." },
   op_note: {
     vi: "Các số này được ghi là <b>tự khai</b>: tính vào doanh thu năm và bản nháp giấy tờ thuế, nhưng <b>không tính vào Điểm Sổ Sạch</b>.",
     en: "These are recorded as <b>self-declared</b>: they count towards the year's revenue and the draft paperwork, but <b>not</b> towards your Sổ Sạch Score." },
@@ -407,6 +411,7 @@ function amountField(input, hint) {
   return {
     clear: () => { turn++; clearTimeout(timer); idle(); },
     refresh: look,
+    empty: () => !input.value.trim(),
     async value() {
       const s = input.value.trim();
       if (!s || /^0+đ?$/.test(s)) return 0;
@@ -459,7 +464,7 @@ function renderScore(sc) {
 }
 
 // ---- Grafico cash-flow 12 mesi (SVG inline, zero dipendenze) ----------------------
-function renderChart(monthly) {
+function renderChart(monthly, year) {
   const hasData = monthly.some((m) => m.thu || m.chi);
   const box = $("#chartBox");
   if (!hasData) { box.innerHTML = ""; box.classList.add("hidden"); return; }
@@ -475,7 +480,7 @@ function renderChart(monthly) {
       <text x="${gx + 10}" y="${H - 8}" class="b-lbl">${MONTHS[LANG][i]}</text>`;
   }).join("");
   box.innerHTML = `
-    <div class="chart-head"><b>${T("chart_title")}</b>
+    <div class="chart-head"><b>${T("chart_title", { y: year })}</b>
       <span class="legend"><i class="dot thu"></i>${T("leg_thu")} <i class="dot chi"></i>${T("leg_chi")}</span></div>
     <svg viewBox="0 0 378 ${H}" class="chart">
       <line x1="4" y1="${base}" x2="374" y2="${base}" class="axis"/>
@@ -506,25 +511,27 @@ async function refresh() {
   if ($("#bizName") !== document.activeElement) $("#bizName").value = d.profile.name || "";
   $("#category").value = d.profile.category;
 
+  const y = Number(d.year.label);
   $("#cards").innerHTML = `
-    <div class="card thu"><b>${vnd(d.year.revenue)}</b><span>${T("card_thu")}</span></div>
-    <div class="card chi"><b>${vnd(d.year.expenses)}</b><span>${T("card_chi")}</span></div>
+    <div class="card thu"><b>${vnd(d.year.revenue)}</b><span>${T("card_thu", { y })}</span></div>
+    <div class="card chi"><b>${vnd(d.year.expenses)}</b><span>${T("card_chi", { y })}</span></div>
     <div class="card"><b>${vnd(d.year.net)}</b><span>${T("card_lai")}</span></div>`;
 
   renderScore(d.score);
-  renderChart(d.monthly);
+  renderChart(d.monthly, y);
 
   const th = d.thresholds;
   $("#bars").innerHTML = `
     <div class="bar-row">
-      <label><span>${T("bar_taxfree")}</span><span>${vndShort(th.projection)} ${T("proj")}</span></label>
+      <label><span>${T("bar_taxfree")}</span><span>${vndShort(th.projection ?? th.recorded)} ${T(th.projection == null ? "recorded" : "proj")}</span></label>
       <div class="bar ${th.taxFree.pct > .8 ? "warn" : ""}"><i style="width:${(th.taxFree.pct * 100).toFixed(1)}%"></i></div>
     </div>`;
 
   const kind = d.filing?.kind, tone = d.taxStatus?.tone;
   $("#taxBox").className = "tax-box" + (tone === "warn" || tone === "info" ? " " + tone : "");
   $("#taxBox").innerHTML = escHtml(L(d.taxStatus)) +
-    (kind === "quarterly" && d.filing.deadline ? `<br/>${T("tax_deadline")}: <b>${escHtml(dmy(d.filing.deadline))}</b>` : "");
+    (kind === "quarterly" && d.filing.deadline ? `<br/>${T("tax_deadline", { q: Number(d.filing.quarter) })}: <b>${escHtml(dmy(d.filing.deadline))}</b>` : "") +
+    (d.next ? `<br/>${T("next_year", { y: Number(d.next.year), r: vnd(d.next.revenue), e: vnd(d.next.expenses) })}` : "");
   $("#declBtn").textContent = T(kind === "notice" || kind === "quarterly" ? "decl_btn_" + kind : "decl_btn");
 
   // libro
@@ -552,7 +559,7 @@ async function refresh() {
         <td><button class="del" data-del="${escHtml(e.id)}" title="${T("del_arm")}" aria-label="${LANG === "vi" ? "Xoá khoản này" : "Delete entry"}">${TRASH}</button></td>
       </tr>`).join("")}
   </table>
-  ${d.entries.length > 40 ? `<div class="src" style="padding:10px;text-align:center">${T("more_entries", { n: d.entries.length - 40 })}</div>` : ""}`;
+  ${d.entries.length > 40 ? `<div class="src" style="padding:10px;text-align:center">${T(loggedOut ? "more_entries_out" : "more_entries", { n: d.entries.length - 40 })}</div>` : ""}`;
   markLedgerScrollable();
   $("#clearSampleBtn")?.addEventListener("click", clearSample);
   // eliminazione in due tocchi (niente cancellazioni accidentali)
@@ -609,8 +616,8 @@ async function handleFile(file) {
     catch { return showError(T("photo_fail")); }
     const r = await postJson("/api/extract" + Q, { image, mediaType: "image/jpeg" });
     if (r.ok && r.extracted) return confirmEntry(r.extracted);
-    if (r.code === "terms_required") return showError(r.error);
-    if (r.code !== "login_required") showError(T("photo_fail"));
+    if (r.code === "login_required") return;
+    showError(r.code === "unreadable" ? T("photo_fail") : r.code === "reader_down" ? T("reader_down") : r.error || T("photo_fail"));
   } catch { /* rete giù: api() l'ha già detto */ }
   finally { hideToast(); }
 }
@@ -718,7 +725,8 @@ async function openOpening(year) {
   if (!cur.quarters) return fail(cur);
   const cell = (q, key, label) => {
     const id = `op${key}${q}`, v = cur.quarters[q]?.[key === "R" ? "revenue" : "expenses"];
-    return `<td><input type="text" id="${id}" autocomplete="off" aria-label="${label} Q${q}/${year}" aria-describedby="${id}h" value="${v ? Number(v).toLocaleString("vi-VN") : ""}" />
+    const shown = v ? Number(v).toLocaleString("vi-VN") : key === "R" && cur.quarters[q]?.noSales ? "0" : "";
+    return `<td><input type="text" id="${id}" autocomplete="off" aria-label="${label} Q${q}/${year}" aria-describedby="${id}h" value="${shown}" />
       <div class="amt-hint" id="${id}h" aria-live="polite"></div></td>`;
   };
   const row = (q) => `<tr>
@@ -730,7 +738,7 @@ async function openOpening(year) {
     <div class="modal-body">
       <p class="modal-text">${T("op_why")}</p>
       <div class="field"><label for="opYear">${T("op_year")}</label>
-        <select id="opYear">${[thisYear, thisYear - 1].map((y) => `<option ${y === year ? "selected" : ""}>${y}</option>`).join("")}</select></div>
+        <select id="opYear">${[thisYear, thisYear - 1].filter((y) => y >= 2026).map((y) => `<option ${y === year ? "selected" : ""}>${y}</option>`).join("")}</select></div>
       <table class="op-table">
         <tr><th></th><th>${T("op_rev")}</th><th>${T("op_exp")}</th></tr>
         ${Array.from({ length: lastQ }, (_, i) => row(i + 1)).join("")}
@@ -753,7 +761,8 @@ async function openOpening(year) {
       for (const f of fields) {
         const revenue = await f.revenue.value(), expenses = await f.expenses.value();
         if (revenue === null || expenses === null) return;      // il campo l'ha già detto
-        quarters[f.q] = { revenue, expenses };
+        // vuoto = niente da dichiarare; 0 = in quel trimestre non vendeva
+        quarters[f.q] = { revenue: f.revenue.empty() ? "" : revenue, expenses };
       }
     } catch { return showError(T("err_server")); }
     const r = await postJson("/api/opening" + Q, { year, quarters });
