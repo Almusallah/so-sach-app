@@ -20,6 +20,18 @@ NGÀY: hoá đơn Việt Nam in theo thứ tự NGÀY/THÁNG/NĂM (ví dụ 10/0
 SỐ TIỀN: lấy TỔNG CỘNG phải trả, chỉ chữ số, không dấu chấm.
 Chỉ JSON, không giải thích.`;
 
+// La chiave vale ancora, e il modello esiste? Domanda gratuita: senza, una
+// chiave revocata si scopriva solo quando qualcuno mandava una foto.
+// Torna null se va bene (o se non si è potuto sapere), altrimenti il motivo.
+export async function keyProblem() {
+  if (!API_KEY) return null;
+  try {
+    const res = await fetch(`https://api.anthropic.com/v1/models/${MODEL}`, {
+      signal: AbortSignal.timeout(10_000), headers: { "x-api-key": API_KEY, "anthropic-version": "2023-06-01" } });
+    return [401, 403, 404].includes(res.status) ? `anthropic ${res.status}` : null;
+  } catch { return null; }
+}
+
 // ---- Claude vision ---------------------------------------------------------
 async function extractWithClaude(imageBase64, mediaType) {
   const today = todayVN();

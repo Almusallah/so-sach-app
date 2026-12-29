@@ -13,7 +13,7 @@ import {
   THRESHOLDS, CATEGORIES, FIRST_TAX_YEAR, totals, quarterlyTax, yearPicture, duePeriod, viewPeriod,
   thresholdStatus, quarterOf, nextDeadline, partsOf,
 } from "./src/tax.js";
-import { extractReceipt, extractionMode } from "./src/extract.js";
+import { extractReceipt, extractionMode, keyProblem } from "./src/extract.js";
 import { zaloEnabled, verifyWebhook, webhookSecretStatus, sendText, sentByBot, fetchImageBase64, formatEntryMessage, entriesPreview, formatQuarterMessage, formatYearMessage, formatLowConfidenceMessage, tradeQuestion, tokenStatus, sendHealth } from "./src/zalo.js";
 import { matchCommand, matchCommandFuzzy, matchLangCommand, normalize, menuText, firstStepText, parseKhaiList, parseQuarterTotal, totalOf, parseCorrection, moneyLead, parsePeriod, suggestCommands, suggestionText } from "./src/commands.js";
 import { makePendingStore } from "./src/pending.js";
@@ -55,7 +55,7 @@ for (const m of ["get", "post", "delete"]) {
 process.on("unhandledRejection", (e) => console.error("unhandledRejection:", e?.message || e));
 
 // Cosa si è rotto e quando: /healthz lo dice, invece di rispondere sempre ok.
-const health = { extract: null };
+const health = { extract: null, key: null };
 
 app.use((_req, res, next) => {
   res.set({
@@ -2005,6 +2005,7 @@ const botProblems = () => {
   return [
     ...(refreshHealth.lastError || (zalo.configured && zalo.expired && !zalo.hasRefresh) ? ["zalo_token"] : []),
     ...(sendHealth.lastError ? ["zalo_send"] : []),
+    ...(health.key ? ["ai_key"] : []),
     // un guasto isolato non resta acceso per giorni in attesa di una foto buona
     ...(health.extract && Date.now() - Date.parse(health.extract.at) < 2 * 3600_000 ? ["photo_reader"] : []),
   ];
@@ -2018,7 +2019,7 @@ app.get("/healthz/bot", (_req, res) => {
 app.get("/healthz", (_req, res) => {
   const zalo = tokenStatus(), problems = botProblems();
   res.json({ ok: true, problems, revision: process.env.RENDER_GIT_COMMIT || null, store: storeMode(),
-    billing: payosEnabled() ? "payos" : "pilot", assistant: assistantEnabled(), zalo, lastSendError: sendHealth.lastError, lastPhotoError: health.extract });
+    billing: payosEnabled() ? "payos" : "pilot", assistant: assistantEnabled(), zalo, lastSendError: sendHealth.lastError, lastPhotoError: health.extract, aiKey: health.key });
 });
 
 // Ultima rete: JSON malformato, corpo troppo grande, errore imprevisto. Mai una
@@ -2036,6 +2037,12 @@ const mode = await initStore(DATA_DIR);
 // il seme del primo avvio. Va dopo initStore, che popola `settings`.
 await bootstrapFromEnv();
 keepTokenFresh();
+async function checkKey() {
+  health.key = await keyProblem();
+  if (health.key) console.error(`AI KEY: ${health.key}. Foto e assistente non funzionano finché non si cambia ANTHROPIC_API_KEY.`);
+}
+checkKey();
+setInterval(checkKey, 6 * 3600_000).unref();
 app.listen(PORT, () =>
   console.log(`📒 Sổ Sạch http://localhost:${PORT} (extraction: ${extractionMode()}, zalo: ${zaloEnabled()}, store: ${mode}, billing: ${payosEnabled() ? "payos" : "pilot"})`));
 

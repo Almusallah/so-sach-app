@@ -474,3 +474,12 @@ describe("revisione: consenso, domande e correzioni", () => {
     assert.deepEqual([led.profile.name, led.profile.category, led.year.revenue], ["Quán Cô Ba", "distribution", 700_000]);
   });
 });
+
+test("una chiave AI revocata si vede dallo stato, senza aspettare una foto", async () => {
+  const b = await startBot({ now: "2026-12-29T03:00:00Z", port: 3537, env: { ANTHROPIC_API_KEY: "test", FAKE_KEY: "401" } });
+  try {
+    const h = await b.api("/healthz"), bot = await b.api("/healthz/bot");
+    assert.deepEqual([h.status, h.body.problems, h.body.aiKey], [200, ["ai_key"], "anthropic 401"]);
+    assert.equal(bot.status, 503);
+  } finally { await b.stop(); }
+});

@@ -23,6 +23,7 @@ if (process.env.FAKE_ZALO) {
     // Foto finte: l'indirizzo contiene ciò che il lettore "vedrà".
     //   https://photo.test/{"type":"chi","amount":200000,"confidence":0.4}
     if (String(url).startsWith("https://photo.test/")) return new Response(decodeURIComponent(new URL(url).pathname.slice(1)), { headers: { "content-type": "image/jpeg" } });
+    if (String(url).startsWith("https://api.anthropic.com/v1/models/")) return new Response("{}", { status: Number(process.env.FAKE_KEY || 200) });
     if (process.env.FAKE_PHOTO && String(url) === "https://api.anthropic.com/v1/messages") {
       const text = Buffer.from(JSON.parse(opts.body).messages[0].content[0].source.data, "base64").toString();
       return /^\d{3}:/.test(text) ? new Response(text.slice(4), { status: Number(text.slice(0, 3)) }) : Response.json({ content: [{ type: "text", text }] });
