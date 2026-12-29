@@ -1,6 +1,6 @@
 // Avvia il server vero con orologio e Zalo finti, e fa parlare un utente.
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { once } from "node:events";
@@ -37,6 +37,7 @@ export async function startBot({ now, port, env = {} }) {
     return { status: r.status, body: isJson ? await r.json() : await r.text(), headers: r.headers };
   };
   const event = async (uid, event_name, message = {}) => {
+    if (uid === env.FAKE_SEND_FAIL) writeFileSync(join(dir, "owner-wrote"), "");   // ha scritto: Zalo riapre la chat
     const from = sent.length;
     await api("/webhooks/zalo", { method: "POST", body: { event_name, sender: { id: uid },
       message: { msg_id: "c" + ++n, ...message }, timestamp: String(Date.now() + n) } });

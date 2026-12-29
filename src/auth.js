@@ -16,7 +16,8 @@ const TOKEN_DAYS = 30;
 
 export function normalizePhone(raw) {
   let d = String(raw || "").replace(/\D/g, "");
-  if (d.startsWith("84")) d = "0" + d.slice(2);
+  // +84 901…, 84901…, 0084…, e anche "+84 (0)901…", che scrivono in molti
+  d = d.replace(/^(?:00)?84(?=0?\d{9}$)0?/, "0");
   if (!/^0\d{9}$/.test(d)) return null; // formato VN: 0 + 9 cifre
   return d;
 }

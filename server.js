@@ -15,7 +15,7 @@ import {
 } from "./src/tax.js";
 import { extractReceipt, extractionMode, keyProblem } from "./src/extract.js";
 import { zaloEnabled, verifyWebhook, webhookSecretStatus, sendText, sentByBot, fetchImageBase64, formatEntryMessage, entriesPreview, formatQuarterMessage, formatYearMessage, formatLowConfidenceMessage, tradeQuestion, tokenStatus, sendHealth } from "./src/zalo.js";
-import { matchCommand, matchCommandFuzzy, matchLangCommand, normalize, menuText, firstStepText, parseKhaiList, parseQuarterTotal, totalOf, parseCorrection, moneyLead, parsePeriod, suggestCommands, suggestionText } from "./src/commands.js";
+import { matchCommand, matchCommandFuzzy, matchLangCommand, normalize, menuText, firstStepText, parseKhaiList, parseQuarterTotal, totalOf, parseCorrection, moneyLead, parsePeriod, suggestCommands, suggestionText, wantsJoin } from "./src/commands.js";
 import { makePendingStore } from "./src/pending.js";
 import { buildDeclaration, taxStatus } from "./src/declaration.js";
 import { TERMS_VERSION, TERMS_URL, termsAccepted, termsRecord, termsText, isAgreement } from "./src/terms.js";
@@ -417,16 +417,38 @@ async function pauseAssistant(uid) {
 }
 const lastHandoff = new Map();   // uid → ts: un avviso a Yuri all'ora per persona
 
+// Zalo non lascia scrivere a chi tace da giorni, Yuri compreso: se l'avviso non
+// parte il bot sta bene lo stesso, quindi non deve risultare guasto.
+async function tellOwner(text) {
+  if (!OWNER_ZALO_ID) return false;
+  return !!(await sendText(OWNER_ZALO_ID, text, { track: false }).catch(() => null))?.ok;
+}
+// Le iscrizioni di cui Yuri non sa ancora: si riprova alla prossima iscrizione
+// e appena Yuri scrive al bot, cioè quando Zalo lascia di nuovo rispondere.
+let tellingLeads = false;
+async function tellNewLeads() {
+  if (tellingLeads) return;
+  tellingLeads = true;
+  try {
+    for (let fresh; (fresh = Object.values(leads).filter((l) => !l.toldAt).slice(0, 15)).length;) {
+      if (!await tellOwner("📝 Sổ Sạch: nuove iscrizioni alla lista d'attesa.\n\n" +
+        fresh.map((l) => `${l.name || "(senza nome)"}, ${l.phone}${l.trade ? `, vende: ${l.trade}` : ""}`).join("\n"))) return;
+      for (const l of fresh) {
+        l.toldAt = new Date().toISOString();
+        if (leads[l.phone] === l) await persistLeadDurable(l.phone);
+      }
+    }
+  } finally { tellingLeads = false; }
+}
+
 // Chiama Yuri e torna la frase VERA da dire all'utente: "l'ho avvisato" solo
 // se l'avviso è partito davvero.
 async function handoffLine(uid, text, lang) {
   const recent = Date.now() - (lastHandoff.get(uid) || 0) < 60 * 60_000;
   let told = recent;
-  if (!recent && OWNER_ZALO_ID && uid !== OWNER_ZALO_ID) {
-    const r = await sendText(OWNER_ZALO_ID,
-      `👤 Sổ Sạch: una persona ha bisogno di te.\n\n«${text.slice(0, 300)}»\n\n` +
-      `Rispondi da qui: https://oa.zalo.me/chat?uid=${uid}&oaid=${OA_ID}`).catch(() => ({ ok: false }));
-    told = !!r.ok;
+  if (!recent && uid !== OWNER_ZALO_ID) {
+    told = await tellOwner(`👤 Sổ Sạch: una persona ha bisogno di te.\n\n«${text.slice(0, 300)}»\n\n` +
+      `Rispondi da qui: https://oa.zalo.me/chat?uid=${uid}&oaid=${OA_ID}`);
     if (told) lastHandoff.set(uid, Date.now());
   }
   if (told) return lang === "en"
@@ -857,6 +879,12 @@ async function answerText(uid, rawText) {
     return;
   }
 
+  if (!money && !cmd && wantsJoin(rawText)) {
+    await sendText(uid, L(lang, "Bạn đăng ký danh sách chờ ở đây nhé:\nhttps://sosach.com.vn/dang-ky.html\n\nTrong lúc chờ, bạn dùng thử luôn được: bán được thì nhắn ví dụ \"thu 500k\".",
+      "Join the waiting list here:\nhttps://sosach.com.vn/dang-ky.html\n\nMeanwhile you can already try it: after a sale, send for example \"thu 500k\"."));
+    return;
+  }
+
   if (cmd === "year") {
     if (!entries.length) { await sendText(uid, emptyBookText(uid, lang)); return; }
     const Y = period?.year || viewPeriod(entries, now).year;
@@ -1172,6 +1200,7 @@ async function handleZaloEvent(event) {
   // Ricevute, seen, follow e altri eventi di piattaforma: MAI una risposta. Il
   // benvenuto lo manda Zalo (OA Manager → Tin nhắn chào mừng).
   if (!uid || !name.startsWith("user_send")) { console.debug(`zalo: evento ignorato ${name || "(no event_name)"}`); return; }
+  if (uid === OWNER_ZALO_ID) tellNewLeads().catch((e) => console.error("leads:", e.message));
   try {
     const lang = books[zaloBookUid(uid)]?.profile?.lang || "vi";
     if (name === "user_send_text") return await onText(uid, (event?.message?.text || "").trim());
@@ -1796,23 +1825,25 @@ app.get("/api/agent/demo", rateLimit({ windowMs: 60_000, max: 30, name: "agentde
 // ---- Danh sách chờ pilot (thay cho mailto) ---------------------------------------
 // Il CTA era un mailto:, che su mobile perde il lead. Qui il contatto entra in
 // Postgres e sopravvive ai redeploy: è la pipeline delle prime 100 hộ.
-app.post("/api/waitlist", rateLimit({ windowMs: 60 * 60_000, max: 8, name: "waitlist" }), async (req, res) => {
-  const { name, phone, city, role } = req.body || {};
+app.post("/api/waitlist", rateLimit({ windowMs: 15 * 60_000, max: 30, name: "waitlist" }), async (req, res) => {
+  const { name, phone, city, role, trade, agree } = req.body || {};
   const p = normalizePhone(phone);
   if (!p) return res.status(400).json({ error: "Số điện thoại không hợp lệ." });
+  if (agree !== true) return res.status(400).json({ error: "Bạn cần đồng ý để Sổ Sạch lưu thông tin này." });
   const existing = leads[p];
-  // Un reinvio non deve MAI impoverire un lead già raccolto: si aggiornano solo
-  // i campi valorizzati (un secondo invio col nome vuoto cancellava il nome).
-  const keep = (fresh, old, len) => {
-    const v = String(fresh ?? "").trim().slice(0, len);
-    return v || old || "";
-  };
+  // Un reinvio completa i campi vuoti e basta: chi conosce un numero non deve
+  // poter riscrivere il nome di un altro. Una riga sola, perché finisce nel
+  // messaggio a Yuri.
+  const keep = (fresh, old, len) => old || String(fresh ?? "").replace(/\s+/g, " ").trim().slice(0, len);
   leads[p] = {
     phone: p,
     name: keep(name, existing?.name, 120),
     city: keep(city, existing?.city, 80),
-    role: role === "agent" || role === "ho" ? role : (existing?.role || "ho"),
+    trade: keep(trade, existing?.trade, 120),
+    role: existing?.role || (role === "agent" ? "agent" : "ho"),
     createdAt: existing?.createdAt || new Date().toISOString(),
+    agreedAt: existing?.agreedAt || new Date().toISOString(),
+    ...(existing?.toldAt ? { toldAt: existing.toldAt } : {}),
   };
   // Durevole: i lead sono la pipeline del pilota, non cache.
   const saved = await persistLeadDurable(p);
@@ -1820,12 +1851,10 @@ app.post("/api/waitlist", rateLimit({ windowMs: 60 * 60_000, max: 8, name: "wait
     if (existing) leads[p] = existing; else delete leads[p];
     return res.status(503).json({ error: SAVE_FAIL_VI });
   }
-  // la posizione è prova sociale onesta: numero reale, nessun gonfiaggio
-  res.json({ ok: true, position: Object.keys(leads).length, already: !!existing });
+  // Niente "eri già iscritto": direbbe a chiunque se un numero è in lista.
+  res.json({ ok: true });
+  tellNewLeads().catch((e) => console.error("leads:", e.message));
 });
-
-// Conteggio pubblico (solo numero, mai i contatti).
-app.get("/api/waitlist/count", (_req, res) => res.json({ ok: true, count: Object.keys(leads).length }));
 
 // Export per Yuri — protetto da ADMIN_TOKEN; senza token la rotta non esiste.
 app.get("/api/waitlist", (req, res) => {

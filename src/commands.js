@@ -359,14 +359,23 @@ export function menuText({ linked = false, lang = "vi" } = {}) {
 // non dipende dal nostro webhook. Questo testo resta come SORGENTE di quella
 // configurazione: se si riscrive il messaggio su Zalo, si riscrive qui, così
 // fra sei mesi si sa ancora cosa dice il primo messaggio che riceve un hộ.
+// Titolo della scheda: "Sổ Sạch — trợ lý ghi sổ cho hộ kinh doanh". NON va
+// cambiato da solo: server.js lo usa per riconoscere la scheda (oa_send_text).
+// Bottoni: "Đăng ký danh sách chờ" → /dang-ky.html · "Xem cách hoạt động" → /#how.
+// Massimo 250 caratteri.
 export function welcomeText() {
   return (
-    "Chào bạn 👋 Mình là Sổ Sạch — trợ lý ghi sổ cho hộ kinh doanh.\n\n" +
-    "Từ đầu năm 2026 hộ kinh doanh phải tự ghi sổ và tự khai thuế. " +
-    "Mình lo phần sổ sách giúp bạn, bằng tiếng Việt dễ hiểu, không cần biết kế toán.\n\n" +
-    "Bắt đầu đơn giản lắm: chụp một tờ hoá đơn bất kỳ rồi gửi vào đây."
+    "Chào {{display_name}}! Bán được thì nhắn \"thu 500k\", mua hàng thì \"chi 200k\" hoặc gửi ảnh hoá đơn. " +
+    "Sổ Sạch ghi sổ, soạn nháp giấy tờ thuế để bạn kiểm tra rồi tự nộp. Bản thử nghiệm, miễn phí. " +
+    "Bạn đăng ký danh sách chờ trước rồi dùng thử luôn nhé 👇"
   );
 }
+
+// La scheda di benvenuto dice di iscriversi alla lista d'attesa: chi lo scrive
+// in chat invece di premere il bottone deve ricevere il link. Solo la frase
+// intera: "đăng ký kinh doanh 200k" è una spesa.
+const JOIN = /^((toi|minh|em|anh|chi|cho (toi|minh|em)) )?(muon )?((dang ky|ghi danh)( (vao )?danh sach cho)?|danh sach cho)( (nhe|nha|a|di|voi))*$|^(join|register|sign up|(join )?(the )?(waitlist|waiting list))$/;
+export const wantsJoin = (raw) => JOIN.test(normalize(raw));
 
 // Suggestions never execute commands. A user must resend the exact command;
 // "sửa" then follows the existing second-step deletion confirmation.

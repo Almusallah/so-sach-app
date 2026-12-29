@@ -61,6 +61,7 @@ const I18N = {
   hero_p: { vi: "Gửi ảnh hoá đơn hoặc nhắn số tiền vào Zalo, <b>Sổ Sạch</b> ghi vào sổ thu chi, cho bạn xem doanh thu so với ngưỡng 1 tỷ và soạn bản nháp giấy tờ thuế. Tiếng Việt dễ hiểu, không cần biết kế toán.", en: "Send a receipt photo or type an amount on Zalo: <b>Sổ Sạch</b> writes it in your book, shows your revenue against the 1 tỷ (1 billion đồng) threshold and drafts the tax paperwork. Plain language, no accounting needed." },
   // La coppia CTA unica (identica in hero / #how / #ways).
   cta_zalo: COMMON.zalo_open,
+  cta_join: { vi: "Đăng ký danh sách chờ", en: "Join the waiting list" },
   cta_web: { vi: "Thử trên web", en: "Try it on the web" },
   zalo_scan: COMMON.zalo_scan,
   trust1: { vi: "Dùng ngay trong Zalo", en: "Works inside Zalo" },
