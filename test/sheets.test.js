@@ -57,8 +57,8 @@ test("buildSheetsPayload: Tổng hợp concorda con i motori fiscali", () => {
   assert.equal(thu[3], 2_400_000);            // Q3: luglio
   assert.equal(chi[3], 30_000);
   assert.equal(thu[5], 3_400_000);            // anno
-  const deadline = s.find((r) => r[0] === "Hạn nộp tờ khai");
-  assert.equal(deadline[5], "2026-10-31", "stessa scadenza della dichiarazione");
+  const deadline = s.find((r) => /^Hạn/.test(r[0]));
+  assert.deepEqual([deadline[0], deadline[5]], ["Hạn thông báo doanh thu năm", "2027-01-31"], "sotto 1 tỷ: la comunicazione annuale");
 });
 
 test("buildSheetsPayload: le aperture dichiarate compaiono nel ledger con la loro origine", () => {
