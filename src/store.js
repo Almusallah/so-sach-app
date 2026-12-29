@@ -267,7 +267,7 @@ export function persistLeadDurable(phone) {
   return enqueue("lead:" + phone, async () => {
     try { await persistNow("lead", phone); return { ok: true }; }
     catch (e) {
-      console.error(`store: lead ${phone} NON durevole.`, e.message);
+      console.error(`store: lead …${phone.slice(-3)} NON durevole.`, e.message);
       return { ok: false, error: e.message };
     }
   });

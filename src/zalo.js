@@ -108,7 +108,8 @@ export function sentByBot(userId, { text, msg_id } = {}) {
   return (ownSends.get(userId) || []).some((r) => (msg_id && r.id === msg_id) || squash(r.text) === squash(text));
 }
 
-export async function sendText(userId, text) {
+// track: false = un invio che può fallire senza che il bot sia guasto.
+export async function sendText(userId, text, { track = true } = {}) {
   const rec = { text, id: null, at: Date.now() };
   noteOwnSend(userId, rec);   // PRIMA dell'invio: l'evento può arrivare prima della risposta
   let token = await getAccessToken();
@@ -126,7 +127,7 @@ export async function sendText(userId, text) {
   // Un fallimento d'invio non deve restare invisibile: è il modo in cui il
   // pilota muore senza che nessuno se ne accorga.
   if (!ok) console.error("zalo sendText failed:", JSON.stringify(data).slice(0, 200));
-  sendHealth.lastError = ok ? null : { at: new Date().toISOString(), error: String(data?.error ?? "?") };
+  if (track) sendHealth.lastError = ok ? null : { at: new Date().toISOString(), error: String(data?.error ?? "?") };
   return { ok, data };
 }
 

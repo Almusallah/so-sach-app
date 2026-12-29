@@ -477,6 +477,7 @@ describe("revisione: consenso, domande e correzioni", () => {
     const r = await talk("again", "thu 2", "chi 5tr");
     assert.match(r, /lúc nãy mình chưa ghi[\s\S]*Đã ghi/, "un'altra voce invece sì"); assert.ok(!/ 2đ/.test(r), r);
     assert.match(await talk("again", "tju 500k", "chi 9k"), /lúc nãy mình chưa ghi/);
+    assert.match(await talk("again", "chi 5 xị rau", "thu 1tr"), /lúc nãy mình chưa ghi[\s\S]*Đã ghi/);
   });
 
   test("la foto scartata si riscrive a mano senza perdere la seguente, e chi ne chiude un'altra lo legge", async () => {
