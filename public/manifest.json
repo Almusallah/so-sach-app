@@ -1,7 +1,7 @@
 {
   "name": "Sổ Sạch — Sổ sách kế toán AI cho hộ kinh doanh",
   "short_name": "Sổ Sạch",
-  "description": "Chụp hoá đơn → sổ thu chi → Điểm Sổ Sạch → tờ khai thuế soạn sẵn.",
+  "description": "Bản thử nghiệm, miễn phí: chụp hoá đơn → sổ thu chi → bản nháp giấy tờ thuế.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#FBF7EC",
