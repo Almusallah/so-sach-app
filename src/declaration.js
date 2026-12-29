@@ -31,7 +31,11 @@ export function periodsFor(now = new Date()) {
 }
 
 // La frase sullo stato fiscale dell'anno: UNA fonte per bot, sito e bozza.
-export function taxStatus(pic) {
+// `web`: sul sito non si scrivono comandi, si preme un pulsante.
+export function taxStatus(pic, { web = false } = {}) {
+  const add = web
+    ? T('Bấm "Mang sổ cũ sang" để thêm', 'Use "Bring your old book across" to add')
+    : T('Gõ "khai" để thêm', 'Type "khai" to add');
   const Y = pic.year, due = vnDate(noticeDeadline(Y));
   const notice = T(
     `Từ 1 tỷ/năm trở xuống: không phải nộp thuế, không phải nộp tờ khai quý. Chỉ cần thông báo doanh thu cả năm (mẫu 01/TKN-CNKD), chậm nhất ${due}.`,
@@ -45,13 +49,13 @@ export function taxStatus(pic) {
       `Doanh thu đã ghi năm ${Y} là ${vnd(pic.revenue)}, trên 1 tỷ: phải khai thuế theo quý (mẫu 01/CNKD).`,
       `Recorded revenue for ${Y} is ${vnd(pic.revenue)}, above 1 tỷ: quarterly filing applies (mẫu 01/CNKD).`) };
     case "mayCross": return { tone: "warn", ...(pic.partial ? T(
-      `Sổ mới có số liệu từ ${vnDate(pic.since)}. Tính theo số đã ghi, cả năm ${Y} có thể trên 1 tỷ. Gõ "khai" để thêm doanh thu các quý trước cho đúng.`,
-      `The book only starts on ${vnDate(pic.since)}. Going by what is recorded, ${Y} may be above 1 tỷ. Type "khai" to add the earlier quarters.`) : T(
+      `Sổ mới có số liệu từ ${vnDate(pic.since)}. Tính theo số đã ghi, cả năm ${Y} có thể trên 1 tỷ. ${add.vi} doanh thu các quý trước cho đúng.`,
+      `The book only starts on ${vnDate(pic.since)}. Going by what is recorded, ${Y} may be above 1 tỷ. ${add.en} the earlier quarters.`) : T(
       `Nếu cứ bán như vậy, cả năm ${Y} khoảng ${about(pic.projection)}, có thể vượt 1 tỷ. Từ quý vượt 1 tỷ thì phải khai thuế theo quý.`,
       `At this pace ${Y} would reach about ${about(pic.projection)}, possibly above 1 tỷ. Quarterly filing starts from the quarter that passes it.`)) };
     case "partial": return { tone: "info", ...T(
-      `Sổ mới có số liệu từ ${vnDate(pic.since)}, thiếu các tháng trước, nên chưa kết luận được. Gõ "khai" để thêm doanh thu các quý trước.`,
-      `The book only starts on ${vnDate(pic.since)}; earlier months are missing, so no conclusion yet. Type "khai" to add earlier quarters.`) };
+      `Sổ mới có số liệu từ ${vnDate(pic.since)}, thiếu các tháng trước, nên chưa kết luận được. ${add.vi} doanh thu các quý trước.`,
+      `The book only starts on ${vnDate(pic.since)}; earlier months are missing, so no conclusion yet. ${add.en} earlier quarters.`) };
     case "early": return { tone: "info", ...T(
       `Mới đầu năm ${Y}, còn sớm để ước tính cả năm.`,
       `It is early in ${Y}: too soon to estimate the full year.`) };
@@ -61,7 +65,7 @@ export function taxStatus(pic) {
   }
 }
 
-export function buildDeclaration(book, { year, q, now = new Date() } = {}) {
+export function buildDeclaration(book, { year, q, now = new Date(), web = false } = {}) {
   const due = duePeriod(now);
   const Y = Number(year) || due.year;
   const Q = [1, 2, 3, 4].includes(Number(q)) ? Number(q) : due.q;
@@ -74,7 +78,7 @@ export function buildDeclaration(book, { year, q, now = new Date() } = {}) {
   const beforeCrossing = tax.exempt && pic.status === "crossed";
   const kind = tax.exempt && !beforeCrossing ? "notice" : "quarterly";
   const taxKnown = tax.known && !beforeCrossing;
-  const status = taxStatus(pic);
+  const status = taxStatus(pic, { web });
 
   const notes = [T(status.vi, status.en)];
   if (kind === "quarterly") {

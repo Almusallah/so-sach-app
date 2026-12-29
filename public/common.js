@@ -31,8 +31,8 @@ const COMMON = {
   zalo_open: { vi: "Mở Zalo Sổ Sạch", en: "Open Sổ Sạch on Zalo" },
   zalo_scan: { vi: "Đang dùng máy tính? Quét mã này bằng điện thoại để mở Zalo Sổ Sạch.", en: "On a computer? Scan this with your phone to open Sổ Sạch on Zalo." },
   terms_sum: {
-    vi: "Sổ Sạch là công cụ thử nghiệm, miễn phí, chỉ giúp ghi chép và soạn bản nháp. AI có thể đọc sai. Bạn chịu trách nhiệm kiểm tra số liệu và tờ khai trước khi nộp cho cơ quan thuế. Sổ Sạch không nộp thay và không tư vấn thuế.",
-    en: "Sổ Sạch is an experimental, free tool. It only helps you keep records and prepare drafts. The AI can misread. You are responsible for checking the figures and any return before filing it with the tax office. Sổ Sạch does not file for you and does not give tax advice.",
+    vi: "Sổ Sạch là công cụ thử nghiệm, miễn phí, chỉ giúp ghi chép và soạn bản nháp. AI có thể đọc sai. Bạn chịu trách nhiệm kiểm tra số liệu và tờ khai trước khi nộp cho cơ quan thuế. Sổ Sạch không nộp thay và không tư vấn thuế. Ảnh và số liệu được lưu và xử lý trên máy chủ ở Mỹ, có dùng dịch vụ AI; bạn yêu cầu xoá lúc nào cũng được.",
+    en: "Sổ Sạch is an experimental, free tool. It only helps you keep records and prepare drafts. The AI can misread. You are responsible for checking the figures and any return before filing it with the tax office. Sổ Sạch does not file for you and does not give tax advice. Photos and figures are stored and processed on servers in the US, with an AI service; you can ask for deletion at any time.",
   },
   terms_agree: { vi: "Mình đã đọc và đồng ý", en: "I have read this and I agree" },
   terms_link: { vi: "Điều khoản & quyền riêng tư", en: "Terms & privacy" },

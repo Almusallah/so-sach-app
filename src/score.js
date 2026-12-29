@@ -89,8 +89,8 @@ export function sosachScore(book, now = new Date()) {
       {
         key: "consistency", points: consistency, max: 30,
         vi: "Nề nếp ghi sổ", en: "Bookkeeping habit",
-        tip_vi: "Ghi sổ mỗi ngày bán hàng — ngân hàng nhìn vào sự đều đặn.",
-        tip_en: "Record on every trading day — lenders read regularity.",
+        tip_vi: "Ghi sổ mỗi ngày bán hàng, để không quên khoản nào.",
+        tip_en: "Record on every trading day, so nothing is forgotten.",
       },
       {
         key: "completeness", points: completeness, max: 20,

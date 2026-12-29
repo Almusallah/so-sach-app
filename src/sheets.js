@@ -49,7 +49,7 @@ export function buildSheetsPayload(book, { now = new Date() } = {}) {
   const { year } = duePeriod(now);   // a gennaio il riepilogo utile è l'anno da chiudere
   const perQ = [1, 2, 3, 4].map((q) => totals(entries, { year, q }));
   const yearT = totals(entries, { year });
-  const decl = buildDeclaration(book, { now });
+  const decl = buildDeclaration(book, { now, web: true });
 
   const summary = [
     ["", "Q1", "Q2", "Q3", "Q4", `Năm ${year}`],

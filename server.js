@@ -1285,7 +1285,7 @@ function ledgerPayload(uid) {
   // A gennaio si guarda ancora l'anno da chiudere, se il libro ne ha.
   const { q, year } = viewPeriod(b.entries, now);
   const pic = yearPicture(b.entries, { year, now });
-  const d = buildDeclaration(b, { year, q, now });
+  const d = buildDeclaration(b, { year, q, now, web: true });
   const monthly = Array.from({ length: 12 }, () => ({ thu: 0, chi: 0 }));
   for (const e of b.entries) {
     // Una data è un giorno di calendario, non un istante: si legge la stringa.
@@ -1300,7 +1300,7 @@ function ledgerPayload(uid) {
     quarter: { revenue: d.revenue, expenses: d.expenses, net: d.net, label: `Q${q}/${year}` },
     monthly,
     thresholds: { ...thresholdStatus(pic.projection), status: pic.status },
-    taxStatus: taxStatus(pic),
+    taxStatus: taxStatus(pic, { web: true }),
     filing: { kind: d.kind, deadline: d.deadline },
     tax: { vat: d.vat, pit: d.pit, total: d.total, exempt: d.exempt, rates: d.rates, known: d.taxKnown },
     deadline: { quarter: d.kind === "notice" ? String(year) : `Q${q}/${year}`, deadline: d.deadline },
@@ -1541,7 +1541,7 @@ app.get("/api/export.csv", (req, res) =>
 // ---- Tờ khai 01/CNKD --------------------------------------------------------------
 app.get("/api/declaration", (req, res) => {
   const b = readBook(uidFor(req));
-  const d = buildDeclaration(b, { year: req.query.year, q: req.query.q });
+  const d = buildDeclaration(b, { year: req.query.year, q: req.query.q, web: true });
   const agent = req.account?.agentPhone ? accounts[req.account.agentPhone] : null;
   res.json({ ...d, agent: agent ? { name: agent.name, phone: agent.phone } : null });
 });
@@ -1634,7 +1634,7 @@ app.get("/api/agent/client/:phone/declaration", requireAuth, (req, res) => {
   const hit = agentClientOr404(req, res);
   if (!hit) return;
   const b = getBook("u:" + hit.phone);
-  const d = buildDeclaration(b, { year: req.query.year, q: req.query.q });
+  const d = buildDeclaration(b, { year: req.query.year, q: req.query.q, web: true });
   res.json({
     ok: true,
     client: { phone: hit.phone, name: b.profile.name || hit.client.name || hit.phone },
