@@ -68,6 +68,7 @@ const DETAIL = vocab("!lời|!lãi|!lỗ|nợ|!còn|!dư|!thiếu|!thừa|!cọc
 // Con queste parole la frase parla di soldi ma non registra un movimento.
 const NOT_ENTRY = vocab("!lời|!lãi|!lỗ|!vốn|!giá|!gói|!phí|nợ|!nếu|!thì|phải|muốn|!cần|!định|!sẽ|!chưa|không|!hỏi|!thử|!chỉ|!thôi|app|mình|em|bạn|tôi|shop|!này|!lợi|được|giúp|miễn|mỗi|một");
 const HEDGE = vocab("dưới|trên|vượt|ngưỡng|thì|!sai|nhầm|!nếu|!muốn|!cần|!định|!sẽ|kiến|!chưa|không|!phải|!giá|mỗi|!hỏi");
+const CREDIT = vocab("chịu|!thiếu|hộ|giùm|dùm|!cọc");
 const PART = vocab("sáng|trưa|chiều|tối|đêm|khuya");
 const VOCATIVE = vocab("bạn|em|shop|ad|anh|chị|mình|cô|chú|nha|nhé");
 const SELF = vocab("mình|em|tôi|tui|quán|tiệm|shop");
@@ -747,7 +748,11 @@ function single(input, ctx) {
     if (side && side !== type) return answer({ type: side, amount: a.value, confirm: true, description: note });
   }
   const others = amounts.filter((x) => x !== a);
-  const trade = !lead.strong && a.i > 0 && !ctx.list;
+  // "mua rau 200k", "bán hàng 2tr": verbo in testa e un solo numero, chiaro
+  // come "mua 200k rau". Si registra: "sửa" lo toglie.
+  const plain = ["mua", "bán"].includes(toks[0].raw) && !others.length && before.length <= 4 && a.value < 1e8
+    && !before.some((t) => t.t === "n" || isWord(t, CREDIT) || ["mua", "bán"].includes(t.raw));
+  const trade = !lead.strong && a.i > 0 && !ctx.list && !plain;
   // "chi Lan tra 500k" senza segni: chị Lan ha pagato, non una spesa
   const person = !ctx.accents && lead.word === "chi" && before.slice(1).some((t) => /^(tra|dua|chuyen|gui|mua|dat)$/.test(t.f));
   const confirm = doubt || trade || strange || person || approx || a.soft || a.per
@@ -1020,8 +1025,14 @@ export function parseAmount(input) {
 }
 
 // ---- La risposta alla domanda del bot ----------------------------------------------
+// noteFor: scelto 2,4 milioni, il 4 di "4 cà phê" era dell'importo e non della nota.
 // partial = uno dei needs* qui sopra, raw = il messaggio dopo. Torna la stessa
 // famiglia di risultati, o null se il messaggio non risponde alla domanda.
+const noteFor = (partial, v) => {
+  const digits = /^(\d{1,3}) /.exec(partial.description || "")?.[1];
+  const spent = digits && partial.options && [1e3, 1e6].some((k) => partial.options[0] + Number(digits.padEnd(3, "0")) * k === v);
+  return spent ? partial.description.slice(digits.length + 1) : partial.description;
+};
 export function completeMoney(partial, raw, { today = todayVN() } = {}) {
   if (!partial || !["needsType", "needsConfirm", "needsAmount", "needsUnit", "needsDate"].some((k) => partial[k])) return null;
   const line = String(raw ?? "").trim();
@@ -1082,10 +1093,7 @@ export function completeMoney(partial, raw, { today = todayVN() } = {}) {
     const pick = toks.length === 1 || (toks.length === 2 && isWord(toks[0], vocab("số|cái|câu"))) ? toks.at(-1) : null;
     if (pick?.t === "n" && /^[1-9]$/.test(pick.raw)) {
       const v = partial.options?.[Number(pick.raw) - 1];
-      // scelto 2,4 milioni, il 4 di "4 cà phê" era dell'importo e non della nota
-      const digits = /^(\d{1,3}) /.exec(partial.description || "")?.[1];
-      const spent = digits && [1e3, 1e6].some((k) => partial.options[0] + Number(digits.padEnd(3, "0")) * k === v);
-      return v ? finish({ amount: v, agreed: true, ...(spent ? { description: partial.description.slice(digits.length + 1) } : {}) }) : { ...partial };
+      return v ? finish({ amount: v, agreed: true, description: noteFor(partial, v) }) : { ...partial };
     }
     // l'unità da sola: "nghìn", "triệu", "đồng"
     const v = Number(partial.amount), m = toks.length === 1 && (MULT[unitOf(toks[0])] || (isDong(toks[0]) ? 1 : 0));
@@ -1113,7 +1121,7 @@ export function completeMoney(partial, raw, { today = todayVN() } = {}) {
     const inferred = inferSide(body, a, ctx);
     if (inferred && inferred !== partial.type) return null;
   }
-  const { note } = noteAround(body, a, "", (x, y) => body.slice(x, y)), had = partial.description || "";
+  const { note } = noteAround(body, a, "", (x, y) => body.slice(x, y)), had = noteFor(partial, a.value) || "";
   return finish({
     amount: a.kind === "small" ? a.v : a.value, options: a.options || (a.kind === "small" ? readings(a.v) : undefined),
     ...(d.any ? { date: d.date, ask: d.ask } : {}), description: note.includes(had) ? note : had.includes(note) ? had : `${had}, ${note}`,

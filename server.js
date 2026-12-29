@@ -737,6 +737,12 @@ async function onText(uid, rawText) {
     if (await assistantReplied(uid, rawText, lang)) return;
     if (money.amount && money.type) { await sendText(uid, suggestionText([`${money.type} ${money.amount}`], lang)); return; }
   } else {
+    // "sửa thu 500k thành 600k": una voce non si riscrive, si toglie e si rifà.
+    if (/^(s[uử]a|xo[aá]|xóa|hu[yỷ]|hủy|đổi)\s.*\d/i.test(rawText.normalize("NFC"))) {
+      await sendText(uid, L(lang, "Mình chưa sửa trực tiếp được. Bạn gõ \"sửa\" để xoá khoản vừa ghi, rồi gõ lại số đúng, ví dụ \"thu 600k\".",
+        "I can't edit an entry in place. Type \"undo\" to delete the latest one, then type the right amount, e.g. \"thu 600k\"."));
+      return;
+    }
     const suggestions = suggestCommands(rawText, lang);
     if (suggestions.length) { await sendText(uid, suggestionText(suggestions, lang)); return; }
     if (await assistantReplied(uid, rawText, lang)) return;

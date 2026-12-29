@@ -171,14 +171,20 @@ const DATES = [
 
 // ---- 3. Direzione dedotta: si chiede conferma -------------------------------
 const CONFIRM = [
-  ["mua rau 200k", confirm(chi(200_000, "rau"))],
+  ["mua rau 200k", chi(200_000, "rau")],
+  ["bán hàng 2tr", thu(2_000_000, "bán hàng")],
+  ["bán cho chị Lan 200k", thu(200_000, "cho chị Lan")],
+  ["mua chịu 200k", confirm(chi(200_000, "chịu"))],
+  ["mua nhầm 200k", confirm(chi(200_000, "nhầm"))],
+  ["mua bán 200k", confirm(thu(200_000, "mua bán"))],
+  ["bán 5 ly cà phê 125k", confirm(thu(125_000, "5 ly cà phê"))],
   ["trả tiền điện 450k", confirm(chi(450_000, "tiền điện"))],
   ["tra tien dien 450k", confirm(chi(450_000, "tien dien"))],
   ["trả lương 5tr", confirm(chi(5_000_000, "trả lương"))],
   ["tiền rau 200k", confirm(chi(200_000, "tiền rau"))],
   ["200k tiền rau", confirm(chi(200_000, "tiền rau"))],
-  ["bán được 3 triệu hôm nay", confirm(thu(3_000_000, "", today))],
-  ["hôm nay bán được 3 triệu", confirm(thu(3_000_000, "", today))],
+  ["bán được 3 triệu hôm nay", thu(3_000_000, "", today)],
+  ["hôm nay bán được 3 triệu", (thu(3_000_000, "", today))],
   ["hom nay ban duoc 3 trieu", confirm(thu(3_000_000, "", today))],
   ["khách trả 500k", confirm(thu(500_000, "khách trả"))],
   ["nhập hàng 5tr", confirm(chi(5_000_000, "nhập hàng"))],
@@ -368,16 +374,16 @@ test("completeMoney: la seconda risposta chiude la domanda", () => {
     ["cà phê 500k", "thu 500k", thu(500_000, "cà phê")],
     ["500", "thu", askUnit("thu", 500, [500, 500_000])],
     // needsConfirm
-    ["mua rau 200k", "1", chi(200_000, "rau")],
-    ["mua rau 200k", "có", chi(200_000, "rau")],
-    ["mua rau 200k", "co", chi(200_000, "rau")],
-    ["mua rau 200k", "OK", chi(200_000, "rau")],
-    ["mua rau 200k", "đúng rồi", chi(200_000, "rau")],
-    ["mua rau 200k", "ừ", chi(200_000, "rau")],
-    ["mua rau 200k", "dạ có ạ", chi(200_000, "rau")],
-    ["mua rau 200k", "chi", chi(200_000, "rau")],
+    ["tiền rau 200k", "1", chi(200_000, "tiền rau")],
+    ["tiền rau 200k", "có", chi(200_000, "tiền rau")],
+    ["tiền rau 200k", "co", chi(200_000, "tiền rau")],
+    ["tiền rau 200k", "OK", chi(200_000, "tiền rau")],
+    ["tiền rau 200k", "đúng rồi", chi(200_000, "tiền rau")],
+    ["tiền rau 200k", "ừ", chi(200_000, "tiền rau")],
+    ["tiền rau 200k", "dạ có ạ", chi(200_000, "tiền rau")],
+    ["tiền rau 200k", "chi", chi(200_000, "tiền rau")],
     ["khách trả 500k", "1", thu(500_000, "khách trả")],
-    ["hôm nay bán được 3 triệu", "1", thu(3_000_000, "", today)],
+    ["hôm nay khách trả 3 triệu", "1", thu(3_000_000, "khách trả", today)],
     // needsAmount
     ["thu", "500k", thu(500_000)],
     ["thu", "2 triệu 4", thu(2_400_000)],
@@ -430,7 +436,7 @@ test("completeMoney: la seconda risposta chiude la domanda", () => {
 });
 
 test("completeMoney: ciò che non è una risposta torna null e segue il router", () => {
-  const firsts = ["25k", "mua rau 200k", "thu", "thu 500", "chi 500k thứ 2"];
+  const firsts = ["25k", "tiền rau 200k", "thu", "thu 500", "chi 500k thứ 2"];
   const others = ["menu", "quý này", "sửa", "sổ", "khai quý 1 thu 360tr", "chi 300k thịt", "thu 2tr4 cà phê",
     "giá bao nhiêu?", "có phải đóng thuế không?", "chào bạn", "không", "thôi", "bạn ơi", "", "ABC123",
     "thu 3tr chi 500k"];
@@ -438,5 +444,5 @@ test("completeMoney: ciò che non è una risposta torna null e segue il router",
   for (const p of [null, undefined, {}, parse("thu 500k"), parse("thuu 500k")])
     assert.equal(completeMoney(p, "1", { today }), null);
   assert.equal(completeMoney(parse("25k"), "1", { today }), null, "1 non dice se è thu o chi");
-  assert.equal(completeMoney(parse("mua rau 200k"), "2", { today }), null);
+  assert.equal(completeMoney(parse("tiền rau 200k"), "2", { today }), null);
 });
