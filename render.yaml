@@ -24,7 +24,9 @@ services:
   - type: web
     name: so-sach
     runtime: node
-    plan: free
+    # 0.5c-512mb = $7/month: the free plan sleeps when idle, and the first
+    # message from a new Zalo user then waits up to a minute for an answer.
+    plan: 0.5c-512mb
     buildCommand: npm install --omit=dev
     startCommand: node server.js
     healthCheckPath: /healthz
