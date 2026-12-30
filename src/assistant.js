@@ -19,11 +19,10 @@ import Anthropic from "@anthropic-ai/sdk";
 import { THRESHOLDS, CATEGORIES } from "./tax.js";
 import { foldVietnamese } from "./text.js";
 import { parseMoneyCommand } from "./amount.js";
+import { MEMORY_DAYS } from "./memory.js";
 
 const MODEL = process.env.ASSISTANT_MODEL || "claude-opus-5-6";
 const TIMEOUT_MS = 25_000;
-const HISTORY_TTL_MS = 60 * 60_000;
-const HISTORY_TURNS = 4;
 const DAY_MS = 24 * 60 * 60_000;
 const MAX_INPUT = 1000;
 const MAX_REPLY = 1200;
@@ -47,7 +46,7 @@ SỔ SẠCH LÀ GÌ
 - Có danh sách chờ (sosach.com.vn/dang-ky.html): để lại tên và số điện thoại để được báo khi có bản chính thức. Trong lúc chờ vẫn dùng thử bình thường. Chưa có ngày ra bản chính thức.
 - Nếu hỏi sau này có thu phí không: chưa quyết định, nếu có sẽ báo trước.
 - Trước khoản ghi đầu tiên, hệ thống hỏi người dùng đồng ý điều khoản dùng thử (sosach.com.vn/dieu-khoan.html): Sổ Sạch chỉ là công cụ thử nghiệm hỗ trợ ghi chép, có thể đọc sai; người dùng tự kiểm tra và tự chịu trách nhiệm về số liệu và tờ khai nộp cho cơ quan thuế. Bạn KHÔNG nhận lời đồng ý thay hệ thống.
-- Dữ liệu: tin nhắn, ảnh và số liệu được lưu trên máy chủ ở Mỹ; ảnh và câu hỏi được một dịch vụ AI (Anthropic) xử lý. Muốn xoá hết: gõ "xoá dữ liệu".
+- Dữ liệu: tin nhắn, ảnh và số liệu được lưu trên máy chủ ở Mỹ; ảnh và câu hỏi được một dịch vụ AI (Anthropic) xử lý. Tin hỏi đáp với bạn và với Yuri ở đây được giữ tối đa ${MEMORY_DAYS} ngày rồi tự xoá. Muốn xoá hết ngay: gõ "xoá dữ liệu".
 
 DÙNG THẾ NÀO (đây là toàn bộ những gì làm được)
 - Gửi ảnh hoá đơn hoặc tờ giấy ghi tay: tự đọc và ghi vào sổ.
@@ -71,6 +70,7 @@ GIỚI HẠN
 - Khi gợi ý câu để gõ, đặt trong ngoặc kép và viết số gọn: "thu 500k", "chi 2tr4 tiền rau".
 - Chỉ nói những gì có ở trên hoặc trong phần dữ liệu sổ kèm theo. Không chắc thì nói là không chắc.
 - Tin nhắn mơ hồ: đoán nghĩa hợp lý nhất, trả lời luôn theo nghĩa đó, rồi hỏi lại một câu ngắn.
+- Họ chỉ nhắn một con số như 1, 2 hoặc 3 sau một tin có các lựa chọn đánh số: họ đang chọn mục đó, trả lời đúng mục đó.
 - Chuyện ngoài lề (không liên quan buôn bán, sổ sách, Sổ Sạch): từ chối nhẹ nhàng trong một câu và quay lại việc chính.
 - Nếu họ viết tiếng Anh hoặc tiếng Ý thì trả lời bằng thứ tiếng đó; tên lệnh giữ nguyên.
 
@@ -91,7 +91,7 @@ const SCHEMA = {
 
 // Contesto che cambia a ogni messaggio: sta DOPO il prompt fisso, così la
 // parte in cache non cambia mai. I numeri sono già calcolati dal motore.
-function contextNote({ today, lang, snapshot, linked }) {
+function contextNote({ today, lang, snapshot, linked, repeated, openQuestion, lateMinutes }, turns) {
   const s = snapshot;
   return [
     `Dữ liệu của hệ thống (không phải do người dùng viết). Hôm nay: ${today}. Ngôn ngữ đã chọn: ${lang === "en" ? "English" : "tiếng Việt"}.`,
@@ -100,7 +100,22 @@ function contextNote({ today, lang, snapshot, linked }) {
         + (s.next ? ` Năm ${s.next.year} đến nay: thu ${vnd(s.next.revenue)}, chi ${vnd(s.next.expenses)}.` : "")
       : "Sổ của người này đang trống: có lẽ là người mới, nên gợi ý bước đầu tiên thật dễ.",
     linked ? "Đã có tài khoản web." : "Chưa có tài khoản web (không bắt buộc).",
-  ].join("\n");
+    turns.some((t) => t.by === "yuri") && `Trong các tin ở phía bạn, tin mở đầu bằng ${YURI_LABEL} là do Yuri (người thật, người làm Sổ Sạch) tự tay nhắn, không phải bạn. Bạn vẫn là trợ lý AI: đừng xưng là Yuri, đừng nói ngược lại Yuri, đừng tự viết nhãn ${YURI_LABEL}. Nếu hợp nghĩa, hãy hiểu tin mới của họ như câu trả lời cho tin gần nhất.`,
+    lateMinutes && `Tin này gửi cách đây khoảng ${lateMinutes} phút mà chưa ai trả lời: xin lỗi thật ngắn vì để họ chờ, rồi trả lời luôn, cả những câu họ hỏi ngay trước đó mà chưa ai trả lời. Chỉ khi KHÔNG tin nào trong số đó cần trả lời (chỉ cảm ơn, xác nhận, hẹn lúc khác) thì reply chỉ gồm đúng một dấu "-".`,
+    openQuestion && "Sổ đang chờ họ trả lời một câu hỏi khác bằng số 1 hoặc 2: tuyệt đối đừng đưa lựa chọn đánh số.",
+    repeated && openQuestion && "Người này vừa gửi lại y nguyên câu cũ: câu trả lời trước chưa giúp được họ. Đừng lặp lại nó: giải thích cách khác, thật ngắn, rồi hỏi lại một câu.",
+    repeated && !openQuestion && `Người này vừa gửi lại y nguyên câu cũ: câu trả lời trước chưa giúp được họ. Đừng lặp lại nó. Mở đầu bằng một câu rất ngắn, rồi đưa đúng 3 lựa chọn, mỗi dòng một lựa chọn, đánh số 1. 2. 3.: hai nghĩa hợp lý nhất của câu họ hỏi, mỗi nghĩa kèm luôn câu trả lời thật ngắn; lựa chọn 3 là chuyện khác. Cuối cùng nhờ họ nhắn lại 1, 2 hoặc 3.`,
+  ].filter(Boolean).join("\n");
+}
+
+// Yuri scrive dalla stessa chat dell'assistente, quindi per l'API è lo stesso
+// ruolo: lo distingue un'etichetta, spiegata da contextNote. Il testo resta qui
+// e non entra mai nel messaggio di sistema. Il primo messaggio dev'essere della
+// persona.
+const YURI_LABEL = "[Yuri nhắn]";
+function toMessages(turns) {
+  const out = turns.map((t) => ({ role: t.by === "user" ? "user" : "assistant", content: t.by === "yuri" ? `${YURI_LABEL} ${t.text}` : t.text }));
+  return out[0]?.role === "assistant" ? [{ role: "user", content: "(mở khung chat)" }, ...out] : out;
 }
 
 // Una domanda che comincia per "bán" o "mua" non è una voce di libro: "bán cà
@@ -128,7 +143,7 @@ const allowedUrl = (u) => /^(?:https?:\/\/)?(?:www\.)?sosach\.com\.vn(?:[/?#]|$)
 
 // Quello che torna dal modello è testo finché non passa di qui.
 export function cleanReply(raw) {
-  const text = String(raw ?? "").replace(/\*\*|__|`/g, "").replace(/^#+\s*/gm, "").replace(/\n{3,}/g, "\n\n").trim();
+  const text = String(raw ?? "").replace(/\*\*|__|`/g, "").replace(/^#+\s*/gm, "").replaceAll(YURI_LABEL, "").replace(/\n{3,}/g, "\n\n").trim();
   if (!text || text.length > MAX_REPLY || FALSE_CLAIM.test(text)) return null;
   if ((text.match(URLISH) || []).some((u) => !allowedUrl(u))) return null;
   // Un comando suggerito deve funzionare davvero se la persona lo ricopia.
@@ -142,15 +157,11 @@ export function cleanReply(raw) {
 export function makeAssistant({
   client = null, now = Date.now, perUserDaily = 20, globalDaily = 150,
 } = {}) {
-  const chats = new Map();    // uid → { turns:[{q,a}], at }
   const counts = new Map();   // uid → { day, n }
-  const chain = new Map();    // uid → coda: due messaggi di fila, due risposte in ordine
   let globalUse = { day: -1, n: 0 };
 
   const day = () => Math.floor(now() / DAY_MS);
   function prune() {
-    const t = now();
-    for (const [k, c] of chats) if (t - c.at > HISTORY_TTL_MS) chats.delete(k);
     for (const [k, c] of counts) if (c.day !== day()) counts.delete(k);
   }
   function takeQuota(uid) {
@@ -162,10 +173,11 @@ export function makeAssistant({
     return true;
   }
 
-  async function ask(uid, text, ctx) {
+  // `past`: gli scambi precedenti, dal più vecchio (src/memory.js). Torna null
+  // se non c'è una risposta buona, { silent } se in ritardo non serve più.
+  async function answer(uid, text, ctx, past = []) {
     prune();
     if (!takeQuota(uid)) { console.error("assistant: tetto giornaliero raggiunto"); return null; }
-    const past = chats.get(uid)?.turns || [];
     client ||= new Anthropic({ timeout: TIMEOUT_MS, maxRetries: 1 });
     let res;
     try {
@@ -177,9 +189,8 @@ export function makeAssistant({
         output_config: { effort: "low", format: { type: "json_schema", schema: SCHEMA } },
         system: [{ type: "text", text: systemPrompt(), cache_control: { type: "ephemeral" } }],
         messages: [
-          ...past.flatMap((t) => [{ role: "user", content: t.q }, { role: "assistant", content: t.a }]),
-          { role: "user", content: text.slice(0, MAX_INPUT) },
-          { role: "system", content: contextNote(ctx) },
+          ...toMessages([...past, { by: "user", text: text.slice(0, MAX_INPUT).toWellFormed() }]),
+          { role: "system", content: contextNote(ctx, past) },
         ],
       });
     } catch (e) {
@@ -191,25 +202,17 @@ export function makeAssistant({
     if (res.stop_reason !== "end_turn") { console.error("assistant: stop", res.stop_reason); return null; }
     let out;
     try { out = JSON.parse(res.content.filter((b) => b.type === "text").at(-1)?.text ?? ""); } catch { out = null; }
+    if (ctx.lateMinutes && out?.reply?.trim() === "-") return { silent: true };
     const reply = cleanReply(out?.reply);
     if (!reply) { console.error("assistant: risposta scartata dai controlli"); return null; }
 
-    const first = !past.length;
-    chats.set(uid, { turns: [...past, { q: text.slice(0, MAX_INPUT), a: reply }].slice(-HISTORY_TURNS), at: now() });
+    // Chi risponde si dichiara la prima volta, e ogni volta che subentra a Yuri.
+    const first = past.findLast((t) => t.by !== "user")?.by !== "bot";
     console.log(`assistant: topic=${out.topic} human=${!!out.needs_human} in=${res.usage?.input_tokens} cache=${res.usage?.cache_read_input_tokens ?? 0} out=${res.usage?.output_tokens}`);
     return { reply, needsHuman: out.needs_human === true, topic: out.topic, first };
   }
 
-  return {
-    answer(uid, text, ctx) {
-      const run = (chain.get(uid) || Promise.resolve()).then(() => ask(uid, text, ctx));
-      const tail = run.catch(() => {});
-      chain.set(uid, tail);
-      tail.then(() => { if (chain.get(uid) === tail) chain.delete(uid); });
-      return run;
-    },
-    forget: (uid) => { chats.delete(uid); },
-  };
+  return { answer };
 }
 
 // Le righe che NON si lasciano al modello.

@@ -362,7 +362,8 @@ export function menuText({ linked = false, lang = "vi" } = {}) {
 // configurazione: se si riscrive il messaggio su Zalo, si riscrive qui, così
 // fra sei mesi si sa ancora cosa dice il primo messaggio che riceve un hộ.
 // Titolo della scheda: "Sổ Sạch — trợ lý ghi sổ cho hộ kinh doanh". NON va
-// cambiato da solo: server.js lo usa per riconoscere la scheda (oa_send_text).
+// cambiato da solo, e nemmeno la prima frase del testo: server.js li usa per
+// riconoscere la scheda (oa_send_text) e non scambiarla per Yuri.
 // Bottoni: "Đăng ký danh sách chờ" → /dang-ky.html · "Xem cách hoạt động" → /#how.
 // Massimo 250 caratteri.
 export function welcomeText() {

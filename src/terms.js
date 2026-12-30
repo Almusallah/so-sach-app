@@ -8,7 +8,7 @@
 // ============================================================================
 import { normalize } from "./commands.js";
 
-export const TERMS_VERSION = "2026-12-29";
+export const TERMS_VERSION = "2026-12-30";
 export const TERMS_URL = "https://sosach.com.vn/dieu-khoan.html";
 
 export const termsAccepted = (book) => book?.profile?.terms?.version === TERMS_VERSION;

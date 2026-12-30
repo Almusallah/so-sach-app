@@ -27,12 +27,30 @@ test("la richiesta: prompt fisso, contesto dopo il messaggio, nessuno strumento"
   assert.equal(p.messages[0].content, "gia bao nhieu");
 });
 
-test("memoria della conversazione e ordine con due messaggi ravvicinati", async () => {
-  const c = fake(async (p, n) => { if (n === 1) await new Promise((r) => setTimeout(r, 30)); return answer({ ...good, reply: "R" + n }); });
-  const a = makeAssistant({ client: c });
-  const [r1, r2] = await Promise.all([a.answer("u", "uno", ctx), a.answer("u", "due", ctx)]);
-  assert.deepEqual([r1.reply, r2.reply, r1.first, r2.first], ["R1", "R2", true, false]);
-  assert.deepEqual(c.calls[1].messages.map((m) => m.content).slice(0, 3), ["uno", "R1", "due"]);
+const said = (by, text) => ({ by, text });
+test("la conversazione passata: ruoli, chi ha scritto cosa, presentazione quando subentra a Yuri", async () => {
+  const c = fake(() => answer(good)), a = makeAssistant({ client: c });
+  const r1 = await a.answer("u", "due", ctx, [said("user", "uno"), said("bot", "R1")]);
+  assert.deepEqual(c.calls[0].messages.map((m) => m.role), ["user", "assistant", "user", "system"]);
+  assert.deepEqual(c.calls[0].messages.map((m) => m.content).slice(0, 3), ["uno", "R1", "due"]);
+  assert.ok(!c.calls[0].messages.at(-1).content.includes("tự tay nhắn"));
+  // Comincia Yuri: per l'API il primo messaggio resta della persona, e la nota dice chi ha scritto.
+  const r2 = await a.answer("u", "2", ctx, [said("yuri", "Chào bạn, mình là Yuri")]);
+  assert.deepEqual(c.calls[1].messages.map((m) => m.role), ["user", "assistant", "user", "system"]);
+  assert.equal(c.calls[1].messages[1].content, "[Yuri nhắn] Chào bạn, mình là Yuri");
+  assert.match(c.calls[1].messages.at(-1).content, /tự tay nhắn/); assert.ok(!c.calls[1].messages.at(-1).content.includes("Chào bạn"), "il testo non entra nel messaggio di sistema");
+  const r3 = await a.answer("u", "x", ctx, [said("user", "a"), said("bot", "b"), said("yuri", "c")]);
+  assert.deepEqual([r1.first, r2.first, r3.first], [false, true, true]);
+});
+
+test("frase ripetuta e risposta in ritardo arrivano al modello come istruzioni, mai il testo dell'utente", async () => {
+  const c = fake(() => answer(good)), a = makeAssistant({ client: c });
+  await a.answer("u", "SEGRETO", { ...ctx, repeated: true, lateMinutes: 61 }, [said("user", "SEGRETO"), said("bot", "R")]);
+  const note = c.calls[0].messages.at(-1);
+  assert.equal(note.role, "system");
+  assert.match(note.content, /3 lựa chọn/); assert.match(note.content, /61 phút/); assert.ok(!note.content.includes("SEGRETO"));
+  await a.answer("u", "x", ctx);
+  assert.ok(!/3 lựa chọn|phút/.test(c.calls[1].messages.at(-1).content));
 });
 
 test("ogni guasto torna null: il chiamante manda il menu", async () => {

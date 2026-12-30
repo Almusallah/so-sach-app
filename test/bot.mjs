@@ -14,12 +14,13 @@ export async function startBot({ now, port, env = {} }) {
       ZALO_OA_REFRESH_TOKEN: "", ZALO_OA_ACCESS_TOKEN: "test-token", ZALO_OA_SECRET_KEY: "",
       FAKE_ZALO: "1", FAKE_NOW: now, ...env },
   });
-  const sent = [];
+  const sent = [], asked = [];
   let log = "", buf = "";
   srv.stdout.on("data", (d) => {
     buf += d; log += d;
     for (let i; (i = buf.indexOf("\n")) >= 0; buf = buf.slice(i + 1)) {
       if (buf.startsWith("@@BOT ")) sent.push(JSON.parse(buf.slice(6, i)));
+      if (buf.startsWith("@@AI ")) asked.push(JSON.parse(buf.slice(5, i)));
     }
   });
   srv.stderr.on("data", (d) => { log += d; });
@@ -48,7 +49,13 @@ export async function startBot({ now, port, env = {} }) {
     return sent.slice(from).filter((s) => s.to === uid).map((s) => s.text).join("\n---\n");
   };
   return {
-    api, event, sent, log: () => log,
+    api, event, sent, asked, log: () => log, dir,
+    // Yuri scrive a mano dalla chat OA; un'ora passa.
+    yuri: (uid, text) => api("/webhooks/zalo", { method: "POST", body: { event_name: "oa_send_text", sender: { id: "764694199561771441" },
+      recipient: { id: uid }, message: { msg_id: "y" + ++n, text }, timestamp: String(Date.now() + n) } }).then(() => new Promise((r) => setTimeout(r, 60))),
+    yuriPhoto: (uid) => api("/webhooks/zalo", { method: "POST", body: { event_name: "oa_send_image", sender: { id: "764694199561771441" },
+      recipient: { id: uid }, message: { msg_id: "y" + ++n }, timestamp: String(Date.now() + n) } }).then(() => new Promise((r) => setTimeout(r, 60))),
+    hour: () => { srv.kill("SIGWINCH"); return new Promise((r) => setTimeout(r, 60)); },
     say: (uid, text) => event(uid, "user_send_text", { text }),
     // Il primo "đồng ý" fa vedere i termini, il secondo li accetta.
     agree: async (uid) => { await event(uid, "user_send_text", { text: "đồng ý" }); return event(uid, "user_send_text", { text: "đồng ý" }); },

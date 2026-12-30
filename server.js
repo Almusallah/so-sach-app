@@ -21,8 +21,8 @@ import { buildDeclaration, taxStatus, tradeChosen, unsure } from "./src/declarat
 import { TERMS_VERSION, TERMS_URL, termsAccepted, termsRecord, termsText, isAgreement } from "./src/terms.js";
 import { bootstrapFromEnv, exchangeOaCode, getAccessToken, keepTokenFresh, refreshHealth } from "./src/zalo_token.js";
 import {
-  initStore, storeMode, books, accounts, leads, settings, getBook,
-  persistBook, persistAccount, persistSetting, removeBook, removeAccount,
+  initStore, storeMode, books, accounts, leads, settings, chats, getBook,
+  persistBook, persistAccount, persistSetting, persistChat, removeBook, removeAccount, removeChat, enqueue,
   mutateBookDurable, mergeBooksDurable, persistAccountDurable, persistLeadDurable, _durability,
 } from "./src/store.js";
 import { register, login, checkPin, publicAccount, findAgentByCode, findAccountByZaloId, createLinkCode, consumeLinkCode, authOptional, requireAuth, normalizePhone } from "./src/auth.js";
@@ -30,11 +30,13 @@ import { PLANS, payosEnabled, createPaymentLink, verifyPayosWebhook, activateSub
 import { sosachScore } from "./src/score.js";
 import { parseMoneyCommand, parseAmount, completeMoney, saidYes, saidNo } from "./src/amount.js";
 import { todayVN, realDate } from "./src/vndate.js";
+import { foldVietnamese } from "./src/text.js";
 import { applyOpening, openingOf, openingId, declaredRevenue, latestCorrectable } from "./src/opening.js";
 import { sampleEntries, SAMPLE_PROFILE } from "./src/sample.js";
 import { demoAgency } from "./src/demo_agency.js";
 import { validateSheetsUrl, buildSheetsPayload, makePushQueue, pushToSheet } from "./src/sheets.js";
 import { assistantEnabled, looksLikeQuestion, asksSomething, makeAssistant, decorate } from "./src/assistant.js";
+import { remember, timesSaid, samePhrase, needsAnswer, expireChats } from "./src/memory.js";
 import { mintClaimToken, verifyClaimToken, hashClaimToken, claimPromptFor, claimReminderLine, makeClaimLinkSource } from "./src/claim.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -407,7 +409,7 @@ const OA_ID = "764694199561771441";
 // Fino a quando risponde una persona al posto dell'assistente. Sta nello store
 // e non in memoria: sul piano gratuito Render riavvia il processo decine di
 // volte al giorno.
-const PAUSE_KEY = "assistant_pause", PAUSE_MS = 12 * 60 * 60_000;
+const PAUSE_KEY = "assistant_pause", PAUSE_MS = 60 * 60_000;
 const assistantPaused = (uid) => (settings[PAUSE_KEY]?.[uid] || 0) > Date.now();
 async function pauseAssistant(uid) {
   const now = Date.now();
@@ -441,16 +443,18 @@ async function tellNewLeads() {
   } finally { tellingLeads = false; }
 }
 
-// Chiama Yuri e torna la frase VERA da dire all'utente: "l'ho avvisato" solo
-// se l'avviso è partito davvero.
-async function handoffLine(uid, text, lang) {
-  const recent = Date.now() - (lastHandoff.get(uid) || 0) < 60 * 60_000;
-  let told = recent;
-  if (!recent && uid !== OWNER_ZALO_ID) {
-    told = await tellOwner(`👤 Sổ Sạch: una persona ha bisogno di te.\n\n«${text.slice(0, 300)}»\n\n` +
-      `Rispondi da qui: https://oa.zalo.me/chat?uid=${uid}&oaid=${OA_ID}`);
-    if (told) lastHandoff.set(uid, Date.now());
-  }
+// Chiama Yuri. true = lo sa: l'avviso è partito adesso, o meno di un'ora fa.
+async function alertOwner(uid, text, { force = false } = {}) {
+  if (!force && Date.now() - (lastHandoff.get(uid) || 0) < 60 * 60_000) return true;
+  if (uid === OWNER_ZALO_ID) return false;
+  const told = await tellOwner(`👤 Sổ Sạch: una persona ha bisogno di te.\n\n«${text.slice(0, 300).toWellFormed()}»\n\n` +
+    `Rispondi da qui: https://oa.zalo.me/chat?uid=${uid}&oaid=${OA_ID}`);
+  if (told) lastHandoff.set(uid, Date.now());
+  return told;
+}
+// La frase VERA da dire all'utente: "l'ho avvisato" solo se è successo.
+const handoffLine = async (uid, text, lang) => handoffText(await alertOwner(uid, text), lang);
+function handoffText(told, lang) {
   if (told) return lang === "en"
     ? "👤 I've let Yuri, who makes Sổ Sạch, know. Yuri will answer you right here."
     : "👤 Mình đã báo cho Yuri, người làm Sổ Sạch. Yuri sẽ trả lời bạn ngay tại đây.";
@@ -463,19 +467,88 @@ async function handoffLine(uid, text, lang) {
 // chiamante prosegue col comportamento di sempre.
 async function assistantReplied(uid, text, lang) {
   if (!assistantEnabled()) return false;
-  if (assistantPaused(uid)) { console.log("assistant: in pausa, risponde una persona"); return true; }
-  const book = books[zaloBookUid(uid)];
+  const arrived = Date.now();
+  // Uno alla volta per persona: due messaggi di fila, due risposte in ordine.
+  return enqueue("talk:" + uid, () => {
+    const turns = chats[uid]?.turns || [], last = turns.at(-1), paused = assistantPaused(uid);
+    // La stessa frase mandata mentre la risposta era in arrivo: l'ha già avuta.
+    if (last?.by === "bot" && last.at > arrived && samePhrase(turns.at(-2)?.text, text)) return true;
+    // Un "dạ" dopo una domanda in sospeso non prende il posto della domanda.
+    if (paused && chats[uid]?.waiting && !needsAnswer(text)) return true;
+    // Aspetta una risposta chi ha chiesto qualcosa, non chi ringrazia Yuri, e
+    // non se Yuri ha scritto dopo che il messaggio era arrivato.
+    const open = needsAnswer(text) && !turns.some((t) => t.by === "yuri" && t.at >= arrived);
+    remember(uid, "user", text, { waiting: paused && (open || !!chats[uid]?.waiting) });
+    if (paused) { console.log("assistant: in pausa, risponde una persona"); return true; }
+    return answerLast(uid, lang);
+  });
+}
+
+// Risponde all'ultimo messaggio in memoria. La stessa frase per la seconda
+// volta riceve una domanda a scelta; alla terza si chiama Yuri; poi silenzio,
+// perché una quarta risposta uguale non aiuta nessuno.
+const ENGLISH = /\b(how|what|why|where|when|which|does|is|this|much|please)\b/i;
+async function answerLast(uid, lang, { lateMinutes = 0 } = {}) {
+  const chat = chats[uid], turn = chat.turns.at(-1), text = turn.text, book = books[zaloBookUid(uid)];
+  const past = chat.turns.slice(0, -1).filter((t) => !t.skip);
+  // Chi scrive in inglese legge in inglese anche le frasi fisse.
+  if (ENGLISH.test(text) && foldVietnamese(text) === text.toLowerCase()) lang = "en";
+  // Registrata una voce, la stessa domanda ha una risposta nuova: si riparte da uno.
+  const lastEntry = Math.max(0, ...(book?.entries || []).map((e) => Date.parse(e.createdAt) || 0));
+  const times = timesSaid(chat.turns.filter((t) => t.at > lastEntry));
+  if (times > 3) {
+    console.log("assistant: frase ripetuta, tocca a Yuri");
+    if (!chat.told && (chat.told = await alertOwner(uid, text, { force: true }))) persistChat(uid);
+    return true;
+  }
+  // Si ricorda solo ciò che è partito, e niente se intanto ha cancellato tutto.
+  const say = async (reply, message = reply) => {
+    termsAsked.take(uid);                            // un "ok" a questo messaggio non accetta i termini chiesti prima
+    if ((await sendText(uid, message))?.ok && chats[uid] === chat) remember(uid, "bot", reply);
+    return true;
+  };
+  if (times === 3) {
+    chat.told = await alertOwner(uid, text, { force: true });
+    return say(L(lang, "Xin lỗi bạn, mình vẫn chưa hiểu đúng ý câu này.\n\n", "Sorry, I still don't understand this one.\n\n") + handoffText(chat.told, lang));
+  }
   const cur = quarterOf(new Date()).year, year = book ? viewPeriod(book.entries).year : cur;
   const t = book ? totals(book.entries, { year }) : null;
   const next = book && year < cur ? { year: cur, ...totals(book.entries, { year: cur }) } : null;
+  const asking = () => YES_PENDING(uid) || photosLeft.has(uid), openQuestion = asking();   // "1" e "2" sono già presi
   const out = await assistant.answer(uid, text, {
-    today: todayVN(), lang, linked: !!findAccountByZaloId(uid),
+    today: todayVN(), lang, linked: !!findAccountByZaloId(uid), repeated: times === 2, lateMinutes, openQuestion,
     snapshot: t && { entries: book.entries.length, year, revenue: t.revenue, expenses: t.expenses, next },
-  });
+  }, past);
+  if (!out) { turn.skip = true; persistChat(uid); }
+  if (out?.silent || assistantPaused(uid)) return true;      // Yuri ha risposto mentre l'assistente pensava
   if (!out) return false;
+  // Nel frattempo il libro ha fatto una domanda 1/2: la scelta numerata si
+  // confonderebbe con quella. Ci pensa answerWaiting quando è chiusa.
+  if (times === 2 && !openQuestion && asking()) { chat.waiting = true; persistChat(uid); return true; }
   const handoff = out.needsHuman ? await handoffLine(uid, text, lang) : "";
-  await sendText(uid, decorate(out, { lang, handoff }));
-  return true;
+  return say(out.reply, decorate(out, { lang, handoff }));
+}
+
+// Finita la pausa, chi ha scritto e non ha avuto risposta da Yuri la riceve
+// dall'assistente. Dopo mezza giornata no: sarebbe una risposta fuori tempo.
+async function answerWaiting() {
+  if (!assistantEnabled()) return;
+  for (const uid of Object.keys(chats)) {
+    // Con una domanda 1/2 del libro aperta si aspetta: le due risposte si confonderebbero.
+    if (!chats[uid]?.waiting || assistantPaused(uid) || YES_PENDING(uid)) continue;
+    await enqueue("talk:" + uid, async () => {
+      const chat = chats[uid], since = Date.now() - (chat?.turns.at(-1)?.at || 0);
+      if (!chat?.waiting || assistantPaused(uid)) return;
+      delete chat.waiting;
+      try {
+        if (since > 12 * 60 * 60_000 || chat.turns.at(-1)?.by !== "user") return;
+        const lang = books[zaloBookUid(uid)]?.profile?.lang || "vi";
+        if (await answerLast(uid, lang, { lateMinutes: Math.max(1, Math.round(since / 60_000)) })) return;
+        termsAsked.take(uid);
+        await sendText(uid, await handoffLine(uid, chat.turns.at(-1).text, lang));
+      } finally { persistChat(uid); }                // dopo, non prima: un riavvio qui non perde la domanda
+    }).catch((e) => console.error("assistant waiting:", e.message));
+  }
 }
 
 // ---- Conversazione su Zalo ---------------------------------------------------
@@ -939,6 +1012,9 @@ async function answerText(uid, rawText) {
   }
 
   if (money) {
+    // "mình bán quần áo" mentre risponde Yuri: è la risposta a Yuri, non una
+    // vendita di cui chiedere l'importo.
+    if (money.needsAmount && !money.ambiguousUnit && !partial && !/^(ghi |hom nay |hom qua )?(thu|chi)( |$)/.test(n) && assistantPaused(uid) && await assistantReplied(uid, rawText, lang)) return;
     // Una DOMANDA non diventa mai una voce ("bán 500k có phải đóng thuế
     // không?"): risponde l'assistente, o si ripropone il comando.
     if (!asksSomething(rawText, money)) return onMoney(uid, lang, money);
@@ -1014,14 +1090,14 @@ const YES_PENDING = (uid) => QUESTIONS.some((q) => q !== termsAsked && q.has(uid
 
 async function wipeZalo(uid, lang) {
   if (findAccountByZaloId(uid)) return;             // collegato nel frattempo: si cancella dal sito
-  try { await removeBook("zalo:" + uid); }
+  // Nella coda della persona: una risposta in arrivo non riscrive ciò che si cancella.
+  try { await enqueue("talk:" + uid, () => removeChat(uid)); await removeBook("zalo:" + uid); }
   catch (e) {
     console.error("wipe:", e.message);
     await sendText(uid, L(lang, "⚠️ Mình chưa xoá được, sổ của bạn vẫn còn nguyên. Bạn thử lại sau một phút nhé.", "⚠️ I couldn't delete it; your book is still there. Please try again in a minute."));
     return;
   }
   [pendingTerms, photosLeft, ...QUESTIONS].forEach((q) => q.take(uid));
-  assistant.forget(uid);
   await sendText(uid, L(lang, "✅ Mình đã xoá toàn bộ sổ của bạn trên Sổ Sạch. Tin nhắn trong khung chat này do Zalo lưu, bạn tự xoá trên máy nhé.",
     "✅ I've deleted your whole book from Sổ Sạch. The messages in this chat are kept by Zalo; delete them on your phone."));
 }
@@ -1218,6 +1294,9 @@ async function linkZalo(uid, linkRes, lang) {
       "⚠️ I couldn't move the link; this Zalo is still tied to the old account. Get a fresh code on the website and try again."));
     return;
   }
+  // Lo Zalo di prima non è più di nessun account: la sua conversazione se ne va adesso.
+  const old = linkRes.prevZaloId;
+  if (old && old !== uid) await enqueue("talk:" + old, () => removeChat(old)).catch((e) => console.error("memoria:", e.message));
   // Dopo il merge il libro è quello dell'ACCOUNT: la lingua giusta è la sua.
   const l2 = books["u:" + phone]?.profile?.lang || "vi";
   await sendText(uid, L(l2,
@@ -1232,12 +1311,25 @@ async function linkZalo(uid, linkRes, lang) {
 
 async function handleZaloEvent(event) {
   const name = String(event?.event_name || "");
-  // Yuri ha scritto a mano dalla chat OA: per 12 ore l'assistente non si mette
-  // in mezzo (i comandi continuano a funzionare). La scheda di benvenuto la
-  // manda Zalo da sola e non conta come una persona.
+  // Yuri ha scritto a mano dalla chat OA: per un'ora l'assistente non si mette
+  // in mezzo (i comandi continuano a funzionare), poi riprende sapendo cosa ha
+  // detto. La scheda di benvenuto la manda Zalo da sola e non conta come una
+  // persona: si riconosce dal titolo o dal testo.
   if (name === "oa_send_text") {
     const to = event?.recipient?.id, text = event?.message?.text || "";
-    if (to && !sentByBot(to, event.message) && !text.startsWith("Sổ Sạch — trợ lý ghi sổ")) await pauseAssistant(to);
+    if (!to || sentByBot(to, event.message) || /^(Sổ Sạch — trợ lý ghi sổ|Chào .{1,80}! Bán được thì nhắn)/.test(text)) return;
+    console.log("assistant: ha scritto Yuri, pausa di un'ora");
+    if (assistantEnabled()) remember(to, "yuri", text || "(đã gửi một ảnh hoặc tệp)");
+    await pauseAssistant(to);
+    return;
+  }
+  // Una foto conta solo se Yuri è già nella conversazione: da sola può essere
+  // un messaggio automatico di Zalo.
+  if (/^oa_send_(image|gif|sticker|file)$/.test(name)) {
+    const to = event?.recipient?.id;
+    if (!to || !assistantPaused(to)) return;
+    if (assistantEnabled()) remember(to, "yuri", event?.message?.text || "(đã gửi một ảnh hoặc tệp)");
+    await pauseAssistant(to);
     return;
   }
   const uid = event?.sender?.id;
@@ -1470,6 +1562,8 @@ app.delete("/api/link/zalo", requireAuth, async (req, res) => {
   delete req.account.zaloId;
   const saved = await persistAccountDurable(req.phone);
   if (!saved.ok) { req.account.zaloId = prev; return res.status(503).json({ error: SAVE_FAIL_VI }); }
+  // Scollegato, il sito non saprebbe più quale conversazione cancellare con l'account.
+  if (prev) await enqueue("talk:" + prev, () => removeChat(prev)).catch((e) => console.error("memoria:", e.message));
   res.json({ ok: true });
 });
 
@@ -1503,7 +1597,7 @@ app.post("/api/account/delete", requireAuth, rateLimit({ windowMs: 15 * 60_000, 
   const { phone, account } = req;
   if (!checkPin(account, req.body?.pin)) return res.status(400).json({ error: "Mã PIN không đúng." });
   for (const a of Object.values(accounts)) if (a.agentPhone === phone) { delete a.agentPhone; await persistAccountDurable(a.phone); }
-  if (account.zaloId) await removeBook("zalo:" + account.zaloId);
+  if (account.zaloId) { await enqueue("talk:" + account.zaloId, () => removeChat(account.zaloId)); await removeBook("zalo:" + account.zaloId); }
   await removeBook("u:" + phone);
   await removeAccount(phone);
   res.json({ ok: true });
@@ -2120,6 +2214,16 @@ async function checkKey() {
 }
 checkKey();
 setInterval(checkKey, 6 * 3600_000).unref();
+// Le pause salvate dalla versione prima duravano 12 ore: diventano di una, da
+// quando Yuri ha scritto.
+for (const [uid, until] of Object.entries(settings[PAUSE_KEY] || {})) if (until > Date.now() + PAUSE_MS) {
+  settings[PAUSE_KEY][uid] = until - 11 * 3600_000;
+  persistSetting(PAUSE_KEY).catch((e) => console.error("assistant pause:", e.message));
+}
+// Memoria breve: scade da sola, e chi ha scritto durante la pausa ha risposta.
+expireChats();
+setInterval(expireChats, 3600_000).unref();
+setInterval(answerWaiting, process.env.NODE_ENV === "test" ? 150 : 60_000).unref();
 app.listen(PORT, () =>
   console.log(`📒 Sổ Sạch http://localhost:${PORT} (extraction: ${extractionMode()}, zalo: ${zaloEnabled()}, store: ${mode}, billing: ${payosEnabled() ? "payos" : "pilot"})`));
 

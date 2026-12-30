@@ -1008,9 +1008,12 @@ function readMessage(line, today) {
 //   { suggestions }                              frasi da rimandare: niente si scrive
 //   null                                         non è un messaggio di soldi
 // `dateUnclear` / `options` su needsType: ciò che resta da chiedere dopo.
+// "2 tỉ lệ thuế" risponde a una scelta 1-2-3: la 2, l'aliquota. Non due miliardi.
+// Senza accenti solo se segue l'aliquota: "1 ty le van a" è un miliardo del signor Lê.
+const RATE_CHOICE = /^(?:(?:dạ|da|vâng|vang|ok|oke|câu|cau|ý|mục|muc|số|so|cái|cai|chọn|chon)\s+)*\d+[.)]?\s*t[iyỉỷ]\s*(?:lệ(?=\s|$)|le(?=\s*(?:$|(?:thu[eế]|phan tram|bao nhieu|nha|nhe|a|di)(?:\s|$))))/i;
 export function parseMoneyCommand(raw, { today = todayVN() } = {}) {
   const lines = String(raw ?? "").normalize("NFC").split(/[\r\n;]+/).map((x) => x.trim()).filter(Boolean);
-  if (!lines.length) return null;
+  if (!lines.length || RATE_CHOICE.test(lines[0])) return null;
   if (lines.length === 1) return readMessage(lines[0], today);
   if (lines.some((l) => { const { toks } = lex(l); return isQuestion(toks) || toks[0]?.f === "khai"; })) return null;
   return readLines(lines, today);

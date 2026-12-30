@@ -19,6 +19,8 @@ export const leads = Object.create(null);
 // non nelle env: il refresh_token Zalo ruota a ogni rinnovo, quindi il valore
 // incollato a mano nella dashboard è già vecchio dopo il primo refresh.
 export const settings = Object.create(null);
+// Ultimi messaggi scambiati con l'assistente, chiave = uid Zalo (src/memory.js).
+export const chats = Object.create(null);
 
 let mode = "json";
 let pool = null;
@@ -28,6 +30,7 @@ const FILE_BOOKS = () => join(DATA_DIR, "ledger.json");
 const FILE_ACCTS = () => join(DATA_DIR, "accounts.json");
 const FILE_LEADS = () => join(DATA_DIR, "leads.json");
 const FILE_SETTINGS = () => join(DATA_DIR, "settings.json");
+const FILE_CHATS = () => join(DATA_DIR, "chats.json");
 
 export async function initStore(dataDir) {
   DATA_DIR = dataDir;
@@ -62,6 +65,7 @@ export async function initStore(dataDir) {
         else if (row.kind === "account") accounts[row.key] = row.doc;
         else if (row.kind === "lead") leads[row.key] = row.doc;
         else if (row.kind === "setting") settings[row.key] = row.doc;
+        else if (row.kind === "chat") chats[row.key] = row.doc;
       }
       mode = "postgres";
       return mode;
@@ -78,6 +82,7 @@ export async function initStore(dataDir) {
   if (existsSync(FILE_ACCTS())) { try { Object.assign(accounts, JSON.parse(readFileSync(FILE_ACCTS(), "utf8"))); } catch {} }
   if (existsSync(FILE_LEADS())) { try { Object.assign(leads, JSON.parse(readFileSync(FILE_LEADS(), "utf8"))); } catch {} }
   if (existsSync(FILE_SETTINGS())) { try { Object.assign(settings, JSON.parse(readFileSync(FILE_SETTINGS(), "utf8"))); } catch {} }
+  if (existsSync(FILE_CHATS())) { try { Object.assign(chats, JSON.parse(readFileSync(FILE_CHATS(), "utf8"))); } catch {} }
   mode = "json";
   return mode;
 }
@@ -150,7 +155,7 @@ async function withRetry(fn) {
 // Coda per chiave. La tail si ripulisce quando è ancora lei l'ultima: la mappa
 // non cresce con gli uid che smettono di scrivere.
 const queues = new Map();
-function enqueue(qkey, task) {
+export function enqueue(qkey, task) {
   const prev = queues.get(qkey) || Promise.resolve();
   const run = prev.then(task, task);       // parte comunque, anche dopo un errore
   const tail = run.catch(() => {});
@@ -164,12 +169,12 @@ function enqueue(qkey, task) {
 async function persistNow(kind, key) {
   await maybeFailForTest();
   if (mode === "json") {
-    const file = { book: FILE_BOOKS, account: FILE_ACCTS, lead: FILE_LEADS }[kind];
-    const data = { book: books, account: accounts, lead: leads }[kind];
+    const file = { book: FILE_BOOKS, account: FILE_ACCTS, lead: FILE_LEADS, chat: FILE_CHATS }[kind];
+    const data = { book: books, account: accounts, lead: leads, chat: chats }[kind];
     writeFileSync(file(), JSON.stringify(data, null, 2));
     return;
   }
-  await withRetry(() => upsert(kind, key, { book: books, account: accounts, lead: leads }[kind][key]));
+  await withRetry(() => upsert(kind, key, { book: books, account: accounts, lead: leads, chat: chats }[kind][key]));
 }
 
 // Mutazione FISCALE durevole di un libro: l'unica via ammessa per toccare
@@ -293,6 +298,31 @@ export function persistLead(phone) {
     if (!Object.prototype.hasOwnProperty.call(leads, phone)) return;
     await persistNow("lead", phone);
   }).catch((e) => console.error("persistLead:", e.message));
+}
+export function persistChat(uid) {
+  enqueue("chat:" + uid, async () => {
+    if (!Object.prototype.hasOwnProperty.call(chats, uid)) return;
+    await persistNow("chat", uid);
+  }).catch((e) => console.error("persistChat:", e.message));
+}
+// Lancia se la cancellazione non riesce: a chi chiede di cancellare i propri
+// dati non si dice "fatto" se una copia è rimasta.
+export function removeChat(uid) {
+  return enqueue("chat:" + uid, async () => {
+    const was = chats[uid];
+    delete chats[uid];
+    try {
+      if (mode === "postgres" && pool) {
+        await withRetry(() => pool.query("DELETE FROM docs WHERE kind='chat' AND key=$1", [uid]));
+      } else if (was) {
+        await maybeFailForTest();
+        writeFileSync(FILE_CHATS(), JSON.stringify(chats, null, 2));
+      }
+    } catch (e) {
+      if (was) chats[uid] ||= was;
+      throw e;
+    }
+  });
 }
 // await-abile: il refresh token Zalo va persistito PRIMA di essere usato, o un
 // crash nel mezzo lascia in DB una catena di token già invalidata da Zalo.
